@@ -53,9 +53,10 @@ function itemBackdropSrc(item, size = 'w1280') {
   return '';
 }
 
-function episodeThumbSrc(ep) {
+function episodeThumbSrc(ep, item) {
   if (ep.meta?.stillPath) return imgUrl(ep.meta.stillPath, 'w300');
   if (ep.thumbPath) return localImgUrl(ep.thumbPath);
+  if (item) return itemBackdropSrc(item, 'w500');
   return '';
 }
 
@@ -383,7 +384,7 @@ function renderDetail() {
         ${item.episodes.map(ep => {
           const code = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
           const epTitle = ep.meta?.name || '未获取到单集标题';
-          const thumbSrc = episodeThumbSrc(ep);
+          const thumbSrc = episodeThumbSrc(ep, item);
           const thumbHtml = thumbSrc
             ? `<img src="${thumbSrc}" alt="" loading="lazy" />`
             : '';

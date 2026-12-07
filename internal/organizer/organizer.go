@@ -650,10 +650,20 @@ func (e *Engine) ScrapeTV(ctx context.Context, id string, manualTMDBID int, post
 						ep.NFOPath = epNFO
 					}
 				}
-				if cfg.DownloadEpisodeThumb && epMeta.StillPath != "" {
+				if cfg.DownloadEpisodeThumb {
 					thumb := epBase + "-thumb.jpg"
-					if err := client.DownloadImage(ctx, epMeta.StillPath, "w500", thumb); err == nil {
-						ep.ThumbPath = thumb
+					if epMeta.StillPath != "" {
+						if err := client.DownloadImage(ctx, epMeta.StillPath, "w500", thumb); err == nil {
+							ep.ThumbPath = thumb
+						}
+					} else if comp.Fanart != "" && fileExists(comp.Fanart) {
+						if err := copyFile(comp.Fanart, thumb); err == nil {
+							ep.ThumbPath = thumb
+						}
+					} else if detail.BackdropPath != "" {
+						if err := client.DownloadImage(ctx, detail.BackdropPath, "w500", thumb); err == nil {
+							ep.ThumbPath = thumb
+						}
 					}
 				}
 			}
@@ -1317,6 +1327,17 @@ func fileExists(p string) bool {
 	}
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+func copyFile(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
 }
 
 func firstExistingFile(paths ...string) string {
