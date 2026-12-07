@@ -56,6 +56,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/local/image", s.handleLocalImage)
 	s.mux.HandleFunc("/api/tmdb/image", s.handleTMDBImage)
 	s.mux.HandleFunc("/api/tmdb/search", s.handleTMDBSearch)
+	s.mux.HandleFunc("/api/tmdb/artwork", s.handleTMDBArtwork)
 
 	s.mux.HandleFunc("/api/movies", s.handleMoviesList)
 	s.mux.HandleFunc("/api/movies/scan", s.handleMoviesScan)
@@ -321,6 +322,55 @@ func (s *Server) handleTMDBSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (s *Server) handleTMDBArtwork(w http.ResponseWriter, r *http.Request) {
+	mediaType := r.URL.Query().Get("type")
+	if mediaType != "tv" {
+		mediaType = "movie"
+	}
+	id, _ := strconv.Atoi(r.URL.Query().Get("id"))
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	year, _ := strconv.Atoi(r.URL.Query().Get("year"))
+
+	client, err := tmdb.NewClient(s.opts.Store.Get())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	if id == 0 && query != "" {
+		var results []tmdb.SearchResult
+		if mediaType == "tv" {
+			results, err = client.SearchTV(ctx, query, year)
+		} else {
+			results, err = client.SearchMovies(ctx, query, year)
+		}
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if len(results) > 0 {
+			id = results[0].ID
+		}
+	}
+	if id == 0 {
+		writeErr(w, http.StatusNotFound, "未找到对应的 TMDB 条目，请先手动重新匹配")
+		return
+	}
+
+	posters, backdrops, err := client.GetArtwork(ctx, mediaType, id)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tmdbId":    id,
+		"posters":   posters,
+		"backdrops": backdrops,
+	})
 }
 
 func (s *Server) handleMoviesList(w http.ResponseWriter, r *http.Request) {

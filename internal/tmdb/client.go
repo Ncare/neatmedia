@@ -698,6 +698,23 @@ func (c *Client) GetSeasonEpisodes(ctx context.Context, tvID int, seasonNum int)
 	return out, nil
 }
 
+func (c *Client) GetArtwork(ctx context.Context, mediaType string, id int) ([]ArtworkOption, []ArtworkOption, error) {
+	params := url.Values{}
+	params.Set("include_image_language", c.cfg.Language+",zh,en,null")
+	endpoint := fmt.Sprintf("/movie/%d/images", id)
+	if mediaType == "tv" {
+		endpoint = fmt.Sprintf("/tv/%d/images", id)
+	}
+	var raw struct {
+		Posters   []rawImage `json:"posters"`
+		Backdrops []rawImage `json:"backdrops"`
+	}
+	if err := c.getJSON(ctx, endpoint, params, &raw); err != nil {
+		return nil, nil, err
+	}
+	return convertImages(raw.Posters, 24), convertImages(raw.Backdrops, 24), nil
+}
+
 func (c *Client) FetchImage(ctx context.Context, imagePath string, size string) ([]byte, string, error) {
 	if imagePath == "" {
 		return nil, "", errors.New("empty image path")

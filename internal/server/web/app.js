@@ -833,10 +833,40 @@ async function saveEditMeta() {
   }
 }
 
-function openArtworkModal(itemId) {
+async function openArtworkModal(itemId) {
   state.modalItemId = itemId;
   state.artworkTab = 'poster';
+  document.getElementById('art-tab-poster').className = 'btn btn-soft';
+  document.getElementById('art-tab-backdrop').className = 'btn';
   openModal('modal-artwork');
+
+  const item = currentItems().find(i => i.id === itemId);
+  if (!item || !item.meta) return;
+
+  const hasPosters = (item.meta.posters || []).length > 0;
+  const hasBackdrops = (item.meta.backdrops || []).length > 0;
+  if (!hasPosters && !hasBackdrops) {
+    const grid = document.getElementById('artwork-grid');
+    grid.innerHTML = '<div style="font-size:12px; color:var(--text-muted); grid-column:1/-1">正在从 TMDB 获取可选海报与背景图...</div>';
+    try {
+      const isTV = state.activeTab === 'tv';
+      const qs = new URLSearchParams({
+        type: isTV ? 'tv' : 'movie',
+        id: String(item.meta.id || 0),
+        query: item.meta.title || item.parsedTitle || '',
+        year: String(item.meta.year || item.parsedYear || 0),
+      });
+      const data = await api(`/api/tmdb/artwork?${qs.toString()}`);
+      item.meta.posters = data.posters || [];
+      item.meta.backdrops = data.backdrops || [];
+      if (!item.meta.id && data.tmdbId) {
+        item.meta.id = data.tmdbId;
+      }
+    } catch (err) {
+      grid.innerHTML = `<div style="font-size:12px; color:var(--err); grid-column:1/-1">${escapeHtml(err.message)}</div>`;
+      return;
+    }
+  }
   renderArtworkGrid();
 }
 
