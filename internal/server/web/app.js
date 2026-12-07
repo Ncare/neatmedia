@@ -690,7 +690,6 @@ function openEditModal(itemId) {
   };
 
   document.getElementById('edit-modal-title').textContent = isTV ? '编辑剧集元数据' : '编辑电影元数据';
-  const castText = (m.cast || []).map(a => `${a.name}${a.role ? ' | ' + a.role : ''}`).join('\n');
 
   const episodesHtml = isTV ? `
     <div style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border-subtle)">
@@ -769,12 +768,7 @@ function openEditModal(itemId) {
 
     <div class="field">
       <label>简介</label>
-      <textarea id="ed-overview" class="input" rows="3" style="resize:vertical">${escapeHtml(m.overview || '')}</textarea>
-    </div>
-
-    <div class="field">
-      <label>主要演员（每行一位，格式：演员名 | 饰演角色）</label>
-      <textarea id="ed-cast" class="input mono" rows="4" style="resize:vertical">${escapeHtml(castText)}</textarea>
+      <textarea id="ed-overview" class="input" rows="4" style="resize:vertical">${escapeHtml(m.overview || '')}</textarea>
     </div>
 
     ${episodesHtml}
@@ -792,24 +786,6 @@ async function saveEditMeta() {
   const item = currentItems().find(i => i.id === state.modalItemId);
   if (!item) return;
 
-  const existingCastMap = new Map();
-  (item.meta?.cast || []).forEach(a => existingCastMap.set(a.name, a));
-
-  const castLines = document.getElementById('ed-cast').value.split('\n').map(l => l.trim()).filter(Boolean);
-  const cast = castLines.map((line, idx) => {
-    const parts = line.split('|');
-    const name = (parts[0] || '').trim();
-    const role = (parts.slice(1).join('|') || '').trim();
-    const prev = existingCastMap.get(name);
-    return {
-      id: prev?.id || 0,
-      name,
-      role,
-      profilePath: prev?.profilePath || '',
-      order: idx,
-    };
-  }).filter(a => a.name);
-
   const meta = {
     title: document.getElementById('ed-title').value.trim(),
     originalTitle: document.getElementById('ed-orig').value.trim(),
@@ -820,7 +796,6 @@ async function saveEditMeta() {
     overview: document.getElementById('ed-overview').value.trim(),
     genres: splitTags(document.getElementById('ed-genres').value),
     countries: splitTags(document.getElementById('ed-countries').value),
-    cast,
   };
 
   if (isTV) {
