@@ -133,4 +133,25 @@ func TestScanPrioritizesLocalNFO(t *testing.T) {
 	if got.Companions.Poster == "" {
 		t.Fatalf("expected local poster.jpg to be detected")
 	}
+
+	// Test editing metadata rewrites local NFO and updates rename preview.
+	updated, err := eng.UpdateMovieMeta(got.ID, MovieMetaUpdate{
+		Title:         "修改后的片名",
+		OriginalTitle: "Edited Movie",
+		Year:          2025,
+		Overview:      "手动编辑后的简介",
+		Genres:        []string{"科幻", "剧情"},
+		Cast:          []tmdb.Actor{{Name: "张三", Role: "主角"}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateMovieMeta failed: %v", err)
+	}
+	if updated.Meta.Title != "修改后的片名" || updated.Meta.Year != 2025 {
+		t.Fatalf("updated meta mismatch: %+v", updated.Meta)
+	}
+	// Re-scan should read back the edited local NFO.
+	items2, _ := eng.ScanMovies(srcDir)
+	if items2[0].Meta.Title != "修改后的片名" || items2[0].Meta.Overview != "手动编辑后的简介" {
+		t.Fatalf("edited NFO was not persisted cleanly: %+v", items2[0].Meta)
+	}
 }

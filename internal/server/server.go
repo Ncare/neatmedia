@@ -62,12 +62,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/movies/scrape", s.handleMoviesScrape)
 	s.mux.HandleFunc("/api/movies/rename", s.handleMoviesRename)
 	s.mux.HandleFunc("/api/movies/move", s.handleMoviesMove)
+	s.mux.HandleFunc("/api/movies/meta", s.handleMoviesMeta)
 
 	s.mux.HandleFunc("/api/tv", s.handleTVList)
 	s.mux.HandleFunc("/api/tv/scan", s.handleTVScan)
 	s.mux.HandleFunc("/api/tv/scrape", s.handleTVScrape)
 	s.mux.HandleFunc("/api/tv/rename", s.handleTVRename)
 	s.mux.HandleFunc("/api/tv/move", s.handleTVMove)
+	s.mux.HandleFunc("/api/tv/meta", s.handleTVMeta)
 
 	s.mux.HandleFunc("/api/history", s.handleHistory)
 
@@ -535,6 +537,46 @@ func (s *Server) handleTVMove(w http.ResponseWriter, r *http.Request) {
 		resp["error"] = strings.Join(errs, "; ")
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleMoviesMeta(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID   string                    `json:"id"`
+		Meta organizer.MovieMetaUpdate `json:"meta"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "参数格式错误: "+err.Error())
+		return
+	}
+	if _, err := s.opts.Engine.UpdateMovieMeta(req.ID, req.Meta); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.opts.Engine.ListMovies()})
+}
+
+func (s *Server) handleTVMeta(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID   string                 `json:"id"`
+		Meta organizer.TVMetaUpdate `json:"meta"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "参数格式错误: "+err.Error())
+		return
+	}
+	if _, err := s.opts.Engine.UpdateTVMeta(req.ID, req.Meta); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.opts.Engine.ListTVShows()})
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {

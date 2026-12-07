@@ -317,9 +317,10 @@ function renderDetail() {
           <h2 style="font-size:17px">${escapeHtml(item.parsedTitle || item.fileName || item.dirName)}</h2>
           <div class="mono" style="font-size:12px; color:var(--text-muted); word-break:break-all">${escapeHtml(item.filePath || item.showDir)}</div>
           ${item.error ? `<div style="font-size:12px; color:var(--err)">${escapeHtml(item.error)}</div>` : ''}
-          <div style="display:flex; gap:10px; margin-top:6px">
+          <div style="display:flex; gap:10px; margin-top:6px; flex-wrap:wrap; justify-content:center">
             <button class="btn btn-primary" onclick="scrapeSingle('${item.id}')">自动匹配并刮削</button>
             <button class="btn" onclick="openMatchModal('${item.id}')">手动搜索 TMDB</button>
+            <button class="btn" onclick="openEditModal('${item.id}')">手动填写元数据</button>
           </div>
         </div>
       </div>
@@ -434,7 +435,8 @@ function renderDetail() {
               </div>
               <div class="hero-orig mono">${escapeHtml(meta.originalTitle)} · TMDB #${meta.id}</div>
             </div>
-            <div style="display:flex; gap:8px">
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn" onclick="openEditModal('${item.id}')">编辑元数据</button>
               <button class="btn" onclick="openMatchModal('${item.id}')">重新匹配</button>
               <button class="btn" onclick="openArtworkModal('${item.id}')">更换图片</button>
             </div>
@@ -668,6 +670,189 @@ async function applyManualMatch(tmdbId) {
   } finally {
     showProgress(false);
     loadHistory(true);
+  }
+}
+
+function openEditModal(itemId) {
+  state.modalItemId = itemId;
+  const item = currentItems().find(i => i.id === itemId);
+  if (!item) return;
+  const isTV = state.activeTab === 'tv';
+  const m = item.meta || {
+    title: item.parsedTitle || '',
+    originalTitle: '',
+    year: item.parsedYear || 0,
+    rating: 0,
+    genres: [],
+    countries: [],
+    cast: [],
+  };
+
+  document.getElementById('edit-modal-title').textContent = isTV ? '编辑剧集元数据' : '编辑电影元数据';
+  const castText = (m.cast || []).map(a => `${a.name}${a.role ? ' | ' + a.role : ''}`).join('\n');
+
+  const episodesHtml = isTV ? `
+    <div style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border-subtle)">
+      <div style="font-size:12px; font-weight:600; margin-bottom:8px">分集标题编辑（保存后同步更新单集 NFO 与重命名预览）</div>
+      <div style="display:flex; flex-direction:column; gap:6px; max-height:180px; overflow-y:auto">
+        ${(item.episodes || []).map((ep, idx) => {
+          const code = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
+          return `
+            <div style="display:flex; align-items:center; gap:8px">
+              <span class="mono" style="font-size:11px; color:var(--text-muted); width:54px; flex-shrink:0">${code}</span>
+              <input class="input edit-ep-title" data-idx="${idx}" type="text" value="${escapeHtml(ep.meta?.name || '')}" placeholder="输入单集标题..." />
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  document.getElementById('edit-modal-body').innerHTML = `
+    <div class="form-grid-2">
+      <div class="field">
+        <label>标题（主片名）</label>
+        <input id="ed-title" class="input" type="text" value="${escapeHtml(m.title || '')}" />
+      </div>
+      <div class="field">
+        <label>原标题</label>
+        <input id="ed-orig" class="input" type="text" value="${escapeHtml(m.originalTitle || '')}" />
+      </div>
+      <div class="field">
+        <label>年份</label>
+        <input id="ed-year" class="input mono" type="number" value="${m.year || ''}" />
+      </div>
+      <div class="field">
+        <label>${isTV ? '首播日期' : '上映日期'}</label>
+        <input id="ed-date" class="input mono" type="text" placeholder="YYYY-MM-DD" value="${escapeHtml((isTV ? m.firstAirDate : m.releaseDate) || '')}" />
+      </div>
+      <div class="field">
+        <label>${isTV ? '连载状态' : '片长（分钟）'}</label>
+        ${isTV
+          ? `<input id="ed-extra" class="input" type="text" value="${escapeHtml(m.status || '')}" />`
+          : `<input id="ed-extra" class="input mono" type="number" value="${m.runtime || ''}" />`
+        }
+      </div>
+      <div class="field">
+        <label>评分 (0 - 10)</label>
+        <input id="ed-rating" class="input mono" type="number" step="0.1" value="${m.rating || ''}" />
+      </div>
+      <div class="field">
+        <label>IMDb ID</label>
+        <input id="ed-imdb" class="input mono" type="text" placeholder="tt1234567" value="${escapeHtml(m.imdbId || '')}" />
+      </div>
+      <div class="field">
+        <label>${isTV ? '播出平台（逗号分隔）' : '分级 (MPAA)'}</label>
+        ${isTV
+          ? `<input id="ed-net-cert" class="input" type="text" value="${escapeHtml((m.networks || []).join(', '))}" />`
+          : `<input id="ed-net-cert" class="input" type="text" value="${escapeHtml(m.certification || '')}" />`
+        }
+      </div>
+      <div class="field">
+        <label>类型（逗号分隔）</label>
+        <input id="ed-genres" class="input" type="text" value="${escapeHtml((m.genres || []).join(', '))}" />
+      </div>
+      <div class="field">
+        <label>${isTV ? '主创（逗号分隔）' : '导演（逗号分隔）'}</label>
+        <input id="ed-crew" class="input" type="text" value="${escapeHtml(((isTV ? m.creators : m.directors) || []).join(', '))}" />
+      </div>
+      <div class="field">
+        <label>国家 / 地区（逗号分隔）</label>
+        <input id="ed-countries" class="input" type="text" value="${escapeHtml((m.countries || []).join(', '))}" />
+      </div>
+      <div class="field">
+        <label>标语 (Tagline)</label>
+        <input id="ed-tagline" class="input" type="text" value="${escapeHtml(m.tagline || '')}" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label>简介</label>
+      <textarea id="ed-overview" class="input" rows="3" style="resize:vertical">${escapeHtml(m.overview || '')}</textarea>
+    </div>
+
+    <div class="field">
+      <label>主要演员（每行一位，格式：演员名 | 饰演角色）</label>
+      <textarea id="ed-cast" class="input mono" rows="4" style="resize:vertical">${escapeHtml(castText)}</textarea>
+    </div>
+
+    ${episodesHtml}
+  `;
+
+  openModal('modal-edit');
+}
+
+function splitTags(str) {
+  return String(str || '').split(/[,，/]/).map(s => s.trim()).filter(Boolean);
+}
+
+async function saveEditMeta() {
+  const isTV = state.activeTab === 'tv';
+  const item = currentItems().find(i => i.id === state.modalItemId);
+  if (!item) return;
+
+  const existingCastMap = new Map();
+  (item.meta?.cast || []).forEach(a => existingCastMap.set(a.name, a));
+
+  const castLines = document.getElementById('ed-cast').value.split('\n').map(l => l.trim()).filter(Boolean);
+  const cast = castLines.map((line, idx) => {
+    const parts = line.split('|');
+    const name = (parts[0] || '').trim();
+    const role = (parts.slice(1).join('|') || '').trim();
+    const prev = existingCastMap.get(name);
+    return {
+      id: prev?.id || 0,
+      name,
+      role,
+      profilePath: prev?.profilePath || '',
+      order: idx,
+    };
+  }).filter(a => a.name);
+
+  const meta = {
+    title: document.getElementById('ed-title').value.trim(),
+    originalTitle: document.getElementById('ed-orig').value.trim(),
+    year: parseInt(document.getElementById('ed-year').value, 10) || 0,
+    rating: parseFloat(document.getElementById('ed-rating').value) || 0,
+    imdbId: document.getElementById('ed-imdb').value.trim(),
+    tagline: document.getElementById('ed-tagline').value.trim(),
+    overview: document.getElementById('ed-overview').value.trim(),
+    genres: splitTags(document.getElementById('ed-genres').value),
+    countries: splitTags(document.getElementById('ed-countries').value),
+    cast,
+  };
+
+  if (isTV) {
+    meta.firstAirDate = document.getElementById('ed-date').value.trim();
+    meta.status = document.getElementById('ed-extra').value.trim();
+    meta.networks = splitTags(document.getElementById('ed-net-cert').value);
+    meta.creators = splitTags(document.getElementById('ed-crew').value);
+    meta.episodes = Array.from(document.querySelectorAll('.edit-ep-title')).map(el => {
+      const ep = item.episodes[Number(el.dataset.idx)];
+      return {
+        filePath: ep.filePath,
+        name: el.value.trim(),
+      };
+    });
+  } else {
+    meta.releaseDate = document.getElementById('ed-date').value.trim();
+    meta.runtime = parseInt(document.getElementById('ed-extra').value, 10) || 0;
+    meta.certification = document.getElementById('ed-net-cert').value.trim();
+    meta.directors = splitTags(document.getElementById('ed-crew').value);
+    meta.studios = item.meta?.studios || [];
+  }
+
+  try {
+    const data = await api(isTV ? '/api/tv/meta' : '/api/movies/meta', {
+      method: 'PUT',
+      body: JSON.stringify({ id: item.id, meta }),
+    });
+    closeModal('modal-edit');
+    applyListUpdate(isTV, data.items);
+    loadHistory(true);
+    showToast('元数据已保存并写入本地 NFO');
+  } catch (err) {
+    showToast(err.message);
   }
 }
 

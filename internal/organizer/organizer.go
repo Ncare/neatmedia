@@ -1013,6 +1013,201 @@ func (e *Engine) MoveTV(id string) (*TVShowItem, error) {
 	return item, nil
 }
 
+type MovieMetaUpdate struct {
+	Title         string       `json:"title"`
+	OriginalTitle string       `json:"originalTitle"`
+	Year          int          `json:"year"`
+	ReleaseDate   string       `json:"releaseDate"`
+	Runtime       int          `json:"runtime"`
+	Rating        float64      `json:"rating"`
+	IMDbID        string       `json:"imdbId"`
+	Certification string       `json:"certification"`
+	Tagline       string       `json:"tagline"`
+	Overview      string       `json:"overview"`
+	Genres        []string     `json:"genres"`
+	Directors     []string     `json:"directors"`
+	Countries     []string     `json:"countries"`
+	Studios       []string     `json:"studios"`
+	Cast          []tmdb.Actor `json:"cast"`
+}
+
+type EpisodeMetaPatch struct {
+	FilePath string `json:"filePath"`
+	Name     string `json:"name"`
+	AirDate  string `json:"airDate"`
+	Overview string `json:"overview"`
+}
+
+type TVMetaUpdate struct {
+	Title         string             `json:"title"`
+	OriginalTitle string             `json:"originalTitle"`
+	Year          int                `json:"year"`
+	FirstAirDate  string             `json:"firstAirDate"`
+	Status        string             `json:"status"`
+	Rating        float64            `json:"rating"`
+	IMDbID        string             `json:"imdbId"`
+	Tagline       string             `json:"tagline"`
+	Overview      string             `json:"overview"`
+	Genres        []string           `json:"genres"`
+	Creators      []string           `json:"creators"`
+	Networks      []string           `json:"networks"`
+	Countries     []string           `json:"countries"`
+	Cast          []tmdb.Actor       `json:"cast"`
+	Episodes      []EpisodeMetaPatch `json:"episodes"`
+}
+
+func (e *Engine) UpdateMovieMeta(id string, upd MovieMetaUpdate) (*MovieItem, error) {
+	cfg := e.store.Get()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	item, ok := e.movies[id]
+	if !ok {
+		return nil, errors.New("未找到该电影项目")
+	}
+	if item.Meta == nil {
+		item.Meta = &tmdb.MovieDetail{}
+	}
+	item.Meta.Title = strings.TrimSpace(upd.Title)
+	item.Meta.OriginalTitle = strings.TrimSpace(upd.OriginalTitle)
+	item.Meta.Year = upd.Year
+	item.Meta.ReleaseDate = strings.TrimSpace(upd.ReleaseDate)
+	item.Meta.Runtime = upd.Runtime
+	item.Meta.Rating = upd.Rating
+	item.Meta.IMDbID = strings.TrimSpace(upd.IMDbID)
+	item.Meta.Certification = strings.TrimSpace(upd.Certification)
+	item.Meta.Tagline = strings.TrimSpace(upd.Tagline)
+	item.Meta.Overview = strings.TrimSpace(upd.Overview)
+	item.Meta.Genres = cleanStringList(upd.Genres)
+	item.Meta.Directors = cleanStringList(upd.Directors)
+	item.Meta.Countries = cleanStringList(upd.Countries)
+	item.Meta.Studios = cleanStringList(upd.Studios)
+	if upd.Cast != nil {
+		item.Meta.Cast = upd.Cast
+	}
+
+	if cfg.GenerateNFO || item.Companions.NFO != "" {
+		nfoPath := item.Companions.NFO
+		if nfoPath == "" {
+			videoDir := filepath.Dir(item.FilePath)
+			isLoose := filepath.Clean(videoDir) == filepath.Clean(item.SourceDir)
+			baseName := strings.TrimSuffix(filepath.Base(item.FilePath), filepath.Ext(item.FilePath))
+			if isLoose {
+				nfoPath = filepath.Join(videoDir, baseName+".nfo")
+			} else {
+				nfoPath = filepath.Join(videoDir, "movie.nfo")
+			}
+		}
+		if err := nfo.WriteMovieNFO(nfoPath, item.Meta, cfg.TMDBImageBase); err != nil {
+			return nil, fmt.Errorf("写入 movie.nfo 失败: %w", err)
+		}
+		item.Companions.NFO = nfoPath
+	}
+
+	if item.Status == StatusPending || item.Status == StatusUnmatched {
+		item.Status = StatusScraped
+	}
+	e.refreshMoviePreviewsLocked(item, cfg)
+	go e.addHistory("movie", "edit", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "success",
+		"手动编辑元数据并已同步更新本地 NFO")
+	return item, nil
+}
+
+func (e *Engine) UpdateTVMeta(id string, upd TVMetaUpdate) (*TVShowItem, error) {
+	cfg := e.store.Get()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	item, ok := e.tvShows[id]
+	if !ok {
+		return nil, errors.New("未找到该剧集项目")
+	}
+	if item.Meta == nil {
+		item.Meta = &tmdb.TVDetail{}
+	}
+	item.Meta.Title = strings.TrimSpace(upd.Title)
+	item.Meta.OriginalTitle = strings.TrimSpace(upd.OriginalTitle)
+	item.Meta.Year = upd.Year
+	item.Meta.FirstAirDate = strings.TrimSpace(upd.FirstAirDate)
+	item.Meta.Status = strings.TrimSpace(upd.Status)
+	item.Meta.Rating = upd.Rating
+	item.Meta.IMDbID = strings.TrimSpace(upd.IMDbID)
+	item.Meta.Tagline = strings.TrimSpace(upd.Tagline)
+	item.Meta.Overview = strings.TrimSpace(upd.Overview)
+	item.Meta.Genres = cleanStringList(upd.Genres)
+	item.Meta.Creators = cleanStringList(upd.Creators)
+	item.Meta.Networks = cleanStringList(upd.Networks)
+	item.Meta.Countries = cleanStringList(upd.Countries)
+	if upd.Cast != nil {
+		item.Meta.Cast = upd.Cast
+	}
+
+	if cfg.GenerateNFO || item.Companions.NFO != "" {
+		nfoPath := item.Companions.NFO
+		if nfoPath == "" {
+			nfoPath = filepath.Join(item.ShowDir, "tvshow.nfo")
+		}
+		if err := nfo.WriteTVShowNFO(nfoPath, item.Meta, cfg.TMDBImageBase); err != nil {
+			return nil, fmt.Errorf("写入 tvshow.nfo 失败: %w", err)
+		}
+		item.Companions.NFO = nfoPath
+	}
+
+	if len(upd.Episodes) > 0 {
+		patchByPath := make(map[string]EpisodeMetaPatch, len(upd.Episodes))
+		for _, p := range upd.Episodes {
+			patchByPath[p.FilePath] = p
+		}
+		for _, ep := range item.Episodes {
+			p, ok := patchByPath[ep.FilePath]
+			if !ok {
+				continue
+			}
+			if ep.Meta == nil {
+				ep.Meta = &tmdb.EpisodeDetail{
+					SeasonNumber:  ep.Season,
+					EpisodeNumber: ep.Episode,
+				}
+			}
+			ep.Meta.Name = strings.TrimSpace(p.Name)
+			if p.AirDate != "" {
+				ep.Meta.AirDate = strings.TrimSpace(p.AirDate)
+			}
+			if p.Overview != "" {
+				ep.Meta.Overview = strings.TrimSpace(p.Overview)
+			}
+			if cfg.GenerateNFO || ep.NFOPath != "" {
+				epNFO := ep.NFOPath
+				if epNFO == "" {
+					epNFO = strings.TrimSuffix(ep.FilePath, filepath.Ext(ep.FilePath)) + ".nfo"
+				}
+				if err := nfo.WriteEpisodeNFO(epNFO, item.Meta.Title, ep.Meta); err == nil {
+					ep.NFOPath = epNFO
+				}
+			}
+		}
+	}
+
+	if item.Status == StatusPending || item.Status == StatusUnmatched {
+		item.Status = StatusScraped
+	}
+	e.refreshTVPreviewsLocked(item, cfg)
+	go e.addHistory("tv", "edit", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "success",
+		"手动编辑剧集元数据并已同步更新本地 NFO")
+	return item, nil
+}
+
+func cleanStringList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func (e *Engine) setMovieError(id string, msg string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

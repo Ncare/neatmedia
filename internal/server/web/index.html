@@ -350,6 +350,23 @@
     </div>
   </div>
 
+  <!-- Edit Metadata Modal -->
+  <div id="modal-edit" class="modal-overlay hidden">
+    <div class="modal" style="max-width:680px">
+      <div class="modal-header">
+        <div>
+          <div id="edit-modal-title" style="font-size:14px; font-weight:600">编辑元数据</div>
+          <div style="font-size:11px; color:var(--text-muted)">保存后立即覆写本地 .nfo 并刷新路径预览</div>
+        </div>
+        <div style="display:flex; gap:8px">
+          <button class="btn btn-sm" onclick="closeModal('modal-edit')">取消</button>
+          <button class="btn btn-primary btn-sm" onclick="saveEditMeta()">保存并写入 NFO</button>
+        </div>
+      </div>
+      <div id="edit-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
   <!-- Built-in Directory Browser Modal (for NAS / Docker Web mode) -->
   <div id="modal-dir" class="modal-overlay hidden">
     <div class="modal">
