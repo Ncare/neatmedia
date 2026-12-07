@@ -53,6 +53,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/proxy/test", s.handleProxyTest)
 	s.mux.HandleFunc("/api/dialog/pick-dir", s.handlePickDir)
 	s.mux.HandleFunc("/api/fs/list", s.handleFSList)
+	s.mux.HandleFunc("/api/local/image", s.handleLocalImage)
 	s.mux.HandleFunc("/api/tmdb/image", s.handleTMDBImage)
 	s.mux.HandleFunc("/api/tmdb/search", s.handleTMDBSearch)
 
@@ -235,6 +236,39 @@ func listWindowsDrives() []map[string]string {
 		}
 	}
 	return out
+}
+
+func (s *Server) handleLocalImage(w http.ResponseWriter, r *http.Request) {
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rawPath == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	clean := filepath.Clean(rawPath)
+	ext := strings.ToLower(filepath.Ext(clean))
+	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	cfg := s.opts.Store.Get()
+	allowed := false
+	for _, root := range []string{cfg.MovieSourceDir, cfg.MovieTargetDir, cfg.TVSourceDir, cfg.TVTargetDir} {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		cleanRoot := filepath.Clean(root)
+		if strings.HasPrefix(strings.ToLower(clean), strings.ToLower(cleanRoot)) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, clean)
 }
 
 func (s *Server) handleTMDBImage(w http.ResponseWriter, r *http.Request) {

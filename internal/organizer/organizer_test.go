@@ -104,3 +104,33 @@ func TestMovieRenameMoveConflictAndCleanup(t *testing.T) {
 		t.Fatalf("expected conflict status skipped, got %s", skipped.Status)
 	}
 }
+
+func TestScanPrioritizesLocalNFO(t *testing.T) {
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "movies")
+	movieDir := filepath.Join(srcDir, "LocalMovie")
+	_ = os.MkdirAll(movieDir, 0o755)
+	_ = os.WriteFile(filepath.Join(movieDir, "demo.mkv"), []byte("video"), 0o644)
+	_ = os.WriteFile(filepath.Join(movieDir, "poster.jpg"), []byte("img"), 0o644)
+	_ = os.WriteFile(filepath.Join(movieDir, "movie.nfo"), []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<movie>
+  <title>本地测试电影</title>
+  <originaltitle>Local Test Movie</originaltitle>
+  <year>2021</year>
+  <tmdbid>12345</tmdbid>
+</movie>`), 0o644)
+
+	store, _ := config.NewStore(filepath.Join(root, "config.json"))
+	eng := NewEngine(store)
+	items, err := eng.ScanMovies(srcDir)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("ScanMovies failed: len=%d err=%v", len(items), err)
+	}
+	got := items[0]
+	if !got.FromLocalNFO || got.Status != StatusScraped || got.Meta == nil || got.Meta.Title != "本地测试电影" || got.Meta.ID != 12345 {
+		t.Fatalf("expected local NFO loaded, got: %+v (meta=%+v)", got, got.Meta)
+	}
+	if got.Companions.Poster == "" {
+		t.Fatalf("expected local poster.jpg to be detected")
+	}
+}

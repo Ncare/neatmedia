@@ -32,7 +32,31 @@ async function api(url, opts = {}) {
 
 function imgUrl(path, size = 'w500') {
   if (!path) return '';
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
   return `/api/tmdb/image?path=${encodeURIComponent(path)}&size=${encodeURIComponent(size)}`;
+}
+
+function localImgUrl(filePath) {
+  if (!filePath) return '';
+  return `/api/local/image?path=${encodeURIComponent(filePath)}`;
+}
+
+function itemPosterSrc(item, size = 'w342') {
+  if (item.meta?.posterPath) return imgUrl(item.meta.posterPath, size);
+  if (item.companions?.poster) return localImgUrl(item.companions.poster);
+  return '';
+}
+
+function itemBackdropSrc(item, size = 'w1280') {
+  if (item.meta?.backdropPath) return imgUrl(item.meta.backdropPath, size);
+  if (item.companions?.fanart) return localImgUrl(item.companions.fanart);
+  return '';
+}
+
+function episodeThumbSrc(ep) {
+  if (ep.meta?.stillPath) return imgUrl(ep.meta.stillPath, 'w300');
+  if (ep.thumbPath) return localImgUrl(ep.thumbPath);
+  return '';
 }
 
 function formatBytes(bytes) {
@@ -98,6 +122,7 @@ function statusMeta(item) {
   if (item.status === 'renamed') return { text: '已重命名', cls: 'badge-accent' };
   if (item.status === 'skipped') return { text: '冲突跳过', cls: 'badge-warn' };
   if (item.conflict && state.config.conflictPolicy === 'skip') return { text: '目标冲突', cls: 'badge-warn' };
+  if (item.status === 'scraped' && item.fromLocalNfo) return { text: '本地 NFO', cls: 'badge-accent' };
   if (item.status === 'scraped') return { text: '已刮削', cls: 'badge-ok' };
   if (item.status === 'unmatched') return { text: '未识别', cls: 'badge-err' };
   return { text: '待刮削', cls: 'badge-neutral' };
@@ -223,8 +248,9 @@ function renderList() {
     const sub = isTV
       ? `${item.dirName} · ${item.episodes?.length || 0} 集 · ${formatBytes(item.totalSize)}`
       : `${item.fileName} · ${formatBytes(item.size)}`;
-    const poster = item.meta?.posterPath
-      ? `<img src="${imgUrl(item.meta.posterPath, 'w185')}" alt="" loading="lazy" />`
+    const posterSrc = itemPosterSrc(item, 'w185');
+    const poster = posterSrc
+      ? `<img src="${posterSrc}" alt="" loading="lazy" />`
       : escapeHtml((title || '?').slice(0, 2));
 
     return `
@@ -301,11 +327,13 @@ function renderDetail() {
     return;
   }
 
-  const backdropStyle = meta.backdropPath
-    ? `background-image: url('${imgUrl(meta.backdropPath, 'w1280')}')`
+  const backdropSrc = itemBackdropSrc(item, 'w1280');
+  const backdropStyle = backdropSrc
+    ? `background-image: url('${backdropSrc}')`
     : '';
-  const posterHtml = meta.posterPath
-    ? `<img src="${imgUrl(meta.posterPath, 'w342')}" alt="" />`
+  const posterSrc = itemPosterSrc(item, 'w342');
+  const posterHtml = posterSrc
+    ? `<img src="${posterSrc}" alt="" />`
     : escapeHtml((meta.title || '?').slice(0, 2));
 
   const infoItems = isTV
@@ -354,8 +382,9 @@ function renderDetail() {
         ${item.episodes.map(ep => {
           const code = `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
           const epTitle = ep.meta?.name || '未获取到单集标题';
-          const thumbHtml = ep.meta?.stillPath
-            ? `<img src="${imgUrl(ep.meta.stillPath, 'w300')}" alt="" loading="lazy" />`
+          const thumbSrc = episodeThumbSrc(ep);
+          const thumbHtml = thumbSrc
+            ? `<img src="${thumbSrc}" alt="" loading="lazy" />`
             : '';
           return `
             <div class="ep-card">

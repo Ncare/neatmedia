@@ -51,6 +51,7 @@ type MovieItem struct {
 	Status        Status            `json:"status"`
 	Error         string            `json:"error,omitempty"`
 	Conflict      bool              `json:"conflict"`
+	FromLocalNFO  bool              `json:"fromLocalNfo"`
 	RenamePreview string            `json:"renamePreview"`
 	MovePreview   string            `json:"movePreview"`
 	Meta          *tmdb.MovieDetail `json:"meta,omitempty"`
@@ -83,6 +84,7 @@ type TVShowItem struct {
 	Status        Status            `json:"status"`
 	Error         string            `json:"error,omitempty"`
 	Conflict      bool              `json:"conflict"`
+	FromLocalNFO  bool              `json:"fromLocalNfo"`
 	Meta          *tmdb.TVDetail    `json:"meta,omitempty"`
 	Episodes      []*TVEpisodeItem  `json:"episodes"`
 	Companions    CompanionFiles    `json:"companions"`
@@ -270,12 +272,14 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 	}
 
 	e.mu.Lock()
-	// Preserve already-scraped state for unchanged files.
+	// Prioritize local NFO on disk; preserve in-memory state if already freshly scraped.
 	for id, item := range scanned {
-		if existing, ok := e.movies[id]; ok && existing.Meta != nil {
+		loadLocalMovieMetadata(item)
+		if existing, ok := e.movies[id]; ok && existing.Meta != nil && !existing.FromLocalNFO {
 			item.Meta = existing.Meta
 			item.Status = existing.Status
 			item.Companions = existing.Companions
+			item.FromLocalNFO = false
 		}
 	}
 	e.movies = scanned
@@ -396,11 +400,13 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 
 	e.mu.Lock()
 	for id, item := range scanned {
-		if existing, ok := e.tvShows[id]; ok && existing.Meta != nil {
+		loadLocalTVMetadata(item)
+		if existing, ok := e.tvShows[id]; ok && existing.Meta != nil && !existing.FromLocalNFO {
 			item.Meta = existing.Meta
 			item.Status = existing.Status
 			item.Companions = existing.Companions
 			item.SeasonPosters = existing.SeasonPosters
+			item.FromLocalNFO = false
 		}
 	}
 	e.tvShows = scanned
@@ -429,7 +435,15 @@ func (e *Engine) ScrapeMovie(ctx context.Context, id string, manualTMDBID int, p
 		if item.Meta != nil && item.Meta.ID > 0 {
 			tmdbID = item.Meta.ID
 		} else {
-			results, err := client.SearchMovies(ctx, item.ParsedTitle, item.ParsedYear)
+			queryTitle := item.ParsedTitle
+			queryYear := item.ParsedYear
+			if item.Meta != nil && item.Meta.Title != "" {
+				queryTitle = item.Meta.Title
+				if item.Meta.Year > 0 {
+					queryYear = item.Meta.Year
+				}
+			}
+			results, err := client.SearchMovies(ctx, queryTitle, queryYear)
 			if err != nil {
 				e.setMovieError(id, err.Error())
 				return nil, err
@@ -496,6 +510,7 @@ func (e *Engine) ScrapeMovie(ctx context.Context, id string, manualTMDBID int, p
 	item.Meta = detail
 	item.Companions = comp
 	item.Status = StatusScraped
+	item.FromLocalNFO = false
 	item.Error = ""
 	e.refreshMoviePreviewsLocked(item, cfg)
 	e.mu.Unlock()
@@ -525,7 +540,15 @@ func (e *Engine) ScrapeTV(ctx context.Context, id string, manualTMDBID int, post
 		if item.Meta != nil && item.Meta.ID > 0 {
 			tmdbID = item.Meta.ID
 		} else {
-			results, err := client.SearchTV(ctx, item.ParsedTitle, item.ParsedYear)
+			queryTitle := item.ParsedTitle
+			queryYear := item.ParsedYear
+			if item.Meta != nil && item.Meta.Title != "" {
+				queryTitle = item.Meta.Title
+				if item.Meta.Year > 0 {
+					queryYear = item.Meta.Year
+				}
+			}
+			results, err := client.SearchTV(ctx, queryTitle, queryYear)
 			if err != nil {
 				e.setTVError(id, err.Error())
 				return nil, err
@@ -635,6 +658,7 @@ func (e *Engine) ScrapeTV(ctx context.Context, id string, manualTMDBID int, post
 	item.Companions = comp
 	item.SeasonPosters = seasonPosters
 	item.Status = StatusScraped
+	item.FromLocalNFO = false
 	item.Error = ""
 	e.refreshTVPreviewsLocked(item, cfg)
 	e.mu.Unlock()
@@ -1081,6 +1105,122 @@ func fileExists(p string) bool {
 	}
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+func firstExistingFile(paths ...string) string {
+	for _, p := range paths {
+		if fileExists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+func loadLocalMovieMetadata(item *MovieItem) {
+	videoDir := filepath.Dir(item.FilePath)
+	isLoose := filepath.Clean(videoDir) == filepath.Clean(item.SourceDir)
+	baseName := strings.TrimSuffix(filepath.Base(item.FilePath), filepath.Ext(item.FilePath))
+
+	var nfoCandidates []string
+	var posterCandidates []string
+	var fanartCandidates []string
+
+	if isLoose {
+		nfoCandidates = []string{filepath.Join(videoDir, baseName+".nfo")}
+		posterCandidates = []string{
+			filepath.Join(videoDir, baseName+"-poster.jpg"),
+			filepath.Join(videoDir, baseName+"-poster.png"),
+		}
+		fanartCandidates = []string{
+			filepath.Join(videoDir, baseName+"-fanart.jpg"),
+			filepath.Join(videoDir, baseName+"-fanart.png"),
+		}
+	} else {
+		nfoCandidates = []string{
+			filepath.Join(videoDir, baseName+".nfo"),
+			filepath.Join(videoDir, "movie.nfo"),
+		}
+		posterCandidates = []string{
+			filepath.Join(videoDir, "poster.jpg"),
+			filepath.Join(videoDir, "poster.png"),
+			filepath.Join(videoDir, baseName+"-poster.jpg"),
+			filepath.Join(videoDir, baseName+"-poster.png"),
+		}
+		fanartCandidates = []string{
+			filepath.Join(videoDir, "fanart.jpg"),
+			filepath.Join(videoDir, "fanart.png"),
+			filepath.Join(videoDir, baseName+"-fanart.jpg"),
+			filepath.Join(videoDir, baseName+"-fanart.png"),
+		}
+	}
+
+	item.Companions.Poster = firstExistingFile(posterCandidates...)
+	item.Companions.Fanart = firstExistingFile(fanartCandidates...)
+
+	nfoPath := firstExistingFile(nfoCandidates...)
+	if nfoPath == "" {
+		return
+	}
+	meta, err := nfo.ReadMovieNFO(nfoPath)
+	if err != nil || meta == nil || (meta.Title == "" && meta.OriginalTitle == "") {
+		return
+	}
+	item.Companions.NFO = nfoPath
+	item.Meta = meta
+	item.Status = StatusScraped
+	item.FromLocalNFO = true
+}
+
+func loadLocalTVMetadata(item *TVShowItem) {
+	showRoot := item.ShowDir
+	item.Companions.Poster = firstExistingFile(
+		filepath.Join(showRoot, "poster.jpg"),
+		filepath.Join(showRoot, "poster.png"),
+	)
+	item.Companions.Fanart = firstExistingFile(
+		filepath.Join(showRoot, "fanart.jpg"),
+		filepath.Join(showRoot, "fanart.png"),
+	)
+
+	nfoPath := firstExistingFile(filepath.Join(showRoot, "tvshow.nfo"))
+	if nfoPath != "" {
+		if meta, err := nfo.ReadTVShowNFO(nfoPath); err == nil && meta != nil && (meta.Title != "" || meta.OriginalTitle != "") {
+			item.Companions.NFO = nfoPath
+			item.Meta = meta
+			item.Status = StatusScraped
+			item.FromLocalNFO = true
+		}
+	}
+
+	if item.SeasonPosters == nil {
+		item.SeasonPosters = make(map[int]string)
+	}
+	seasonSeen := make(map[int]bool)
+	for _, ep := range item.Episodes {
+		if ep.Season > 0 && !seasonSeen[ep.Season] {
+			seasonSeen[ep.Season] = true
+			sp := firstExistingFile(
+				filepath.Join(showRoot, fmt.Sprintf("season%02d-poster.jpg", ep.Season)),
+				filepath.Join(showRoot, fmt.Sprintf("season%02d-poster.png", ep.Season)),
+			)
+			if sp != "" {
+				item.SeasonPosters[ep.Season] = sp
+			}
+		}
+
+		epBase := strings.TrimSuffix(ep.FilePath, filepath.Ext(ep.FilePath))
+		epThumb := firstExistingFile(epBase+"-thumb.jpg", epBase+"-thumb.png")
+		if epThumb != "" {
+			ep.ThumbPath = epThumb
+		}
+		epNFO := firstExistingFile(epBase + ".nfo")
+		if epNFO != "" {
+			if epMeta, err := nfo.ReadEpisodeNFO(epNFO); err == nil && epMeta != nil {
+				ep.NFOPath = epNFO
+				ep.Meta = epMeta
+			}
+		}
+	}
 }
 
 // moveFileSafe moves src to dst, falling back to copy+remove across drives/mount points.

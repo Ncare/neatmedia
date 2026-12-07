@@ -48,4 +48,21 @@ func TestWriteMovieAndTVNFO(t *testing.T) {
 	if !strings.Contains(string(epData), "<episodedetails>") || !strings.Contains(string(epData), "关于地狱的好消息") {
 		t.Errorf("episode.nfo invalid content: %s", string(epData))
 	}
+
+	// Verify round-trip ReadMovieNFO and ReadEpisodeNFO.
+	readMovie, err := ReadMovieNFO(moviePath)
+	if err != nil {
+		t.Fatalf("ReadMovieNFO: %v", err)
+	}
+	if readMovie.Title != "星际穿越" || readMovie.ID != 157336 || readMovie.IMDbID != "tt0816692" || len(readMovie.Cast) != 1 || readMovie.Cast[0].ProfilePath != "/abc.jpg" {
+		t.Errorf("ReadMovieNFO mismatch: %+v", readMovie)
+	}
+
+	readEp, err := ReadEpisodeNFO(epPath)
+	if err != nil {
+		t.Fatalf("ReadEpisodeNFO: %v", err)
+	}
+	if readEp.Name != "关于地狱的好消息" || readEp.SeasonNumber != 1 || readEp.EpisodeNumber != 1 {
+		t.Errorf("ReadEpisodeNFO mismatch: %+v", readEp)
+	}
 }

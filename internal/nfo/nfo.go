@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"neatmedia/internal/tmdb"
 )
@@ -202,4 +203,163 @@ func writeXMLFile(destPath string, doc any) error {
 	content := append([]byte(xml.Header), data...)
 	content = append(content, '\n')
 	return os.WriteFile(destPath, content, 0o644)
+}
+
+func ReadMovieNFO(path string) (*tmdb.MovieDetail, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc movieNFO
+	if err := xml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	m := &tmdb.MovieDetail{
+		ID:            doc.TMDBID,
+		IMDbID:        strings.TrimSpace(doc.IMDbID),
+		Title:         strings.TrimSpace(doc.Title),
+		OriginalTitle: strings.TrimSpace(doc.OriginalTitle),
+		Tagline:       strings.TrimSpace(doc.Tagline),
+		Overview:      strings.TrimSpace(firstNonEmpty(doc.Plot, doc.Outline)),
+		ReleaseDate:   strings.TrimSpace(doc.Premiered),
+		Year:          doc.Year,
+		Runtime:       doc.Runtime,
+		Certification: strings.TrimSpace(doc.MPAA),
+		Genres:        doc.Genres,
+		Countries:     doc.Countries,
+		Studios:       doc.Studios,
+		Directors:     doc.Directors,
+		Writers:       doc.Credits,
+	}
+	for _, uid := range doc.UniqueIDs {
+		switch strings.ToLower(uid.Type) {
+		case "tmdb":
+			if m.ID == 0 {
+				m.ID, _ = strconv.Atoi(strings.TrimSpace(uid.Value))
+			}
+		case "imdb":
+			if m.IMDbID == "" {
+				m.IMDbID = strings.TrimSpace(uid.Value)
+			}
+		}
+	}
+	if m.Year == 0 && len(m.ReleaseDate) >= 4 {
+		m.Year, _ = strconv.Atoi(m.ReleaseDate[:4])
+	}
+	if doc.Ratings != nil && len(doc.Ratings.Items) > 0 {
+		m.Rating = doc.Ratings.Items[0].Value
+		m.VoteCount = doc.Ratings.Items[0].Votes
+	}
+	for _, a := range doc.Actors {
+		m.Cast = append(m.Cast, tmdb.Actor{
+			Name:        strings.TrimSpace(a.Name),
+			Role:        strings.TrimSpace(a.Role),
+			Order:       a.Order,
+			ProfilePath: extractProfilePath(a.Thumb),
+		})
+	}
+	return m, nil
+}
+
+func ReadTVShowNFO(path string) (*tmdb.TVDetail, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc tvshowNFO
+	if err := xml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	tv := &tmdb.TVDetail{
+		ID:            doc.TMDBID,
+		IMDbID:        strings.TrimSpace(doc.IMDbID),
+		Title:         strings.TrimSpace(doc.Title),
+		OriginalTitle: strings.TrimSpace(doc.OriginalTitle),
+		Tagline:       strings.TrimSpace(doc.Tagline),
+		Overview:      strings.TrimSpace(doc.Plot),
+		FirstAirDate:  strings.TrimSpace(doc.Premiered),
+		Year:          doc.Year,
+		Status:        strings.TrimSpace(doc.Status),
+		Genres:        doc.Genres,
+		Countries:     doc.Countries,
+		Networks:      doc.Studios,
+	}
+	for _, uid := range doc.UniqueIDs {
+		switch strings.ToLower(uid.Type) {
+		case "tmdb":
+			if tv.ID == 0 {
+				tv.ID, _ = strconv.Atoi(strings.TrimSpace(uid.Value))
+			}
+		case "imdb":
+			if tv.IMDbID == "" {
+				tv.IMDbID = strings.TrimSpace(uid.Value)
+			}
+		}
+	}
+	if tv.Year == 0 && len(tv.FirstAirDate) >= 4 {
+		tv.Year, _ = strconv.Atoi(tv.FirstAirDate[:4])
+	}
+	if doc.Ratings != nil && len(doc.Ratings.Items) > 0 {
+		tv.Rating = doc.Ratings.Items[0].Value
+		tv.VoteCount = doc.Ratings.Items[0].Votes
+	}
+	for _, a := range doc.Actors {
+		tv.Cast = append(tv.Cast, tmdb.Actor{
+			Name:        strings.TrimSpace(a.Name),
+			Role:        strings.TrimSpace(a.Role),
+			Order:       a.Order,
+			ProfilePath: extractProfilePath(a.Thumb),
+		})
+	}
+	return tv, nil
+}
+
+func ReadEpisodeNFO(path string) (*tmdb.EpisodeDetail, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc episodeNFO
+	if err := xml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	ep := &tmdb.EpisodeDetail{
+		SeasonNumber:  doc.Season,
+		EpisodeNumber: doc.Episode,
+		Name:          strings.TrimSpace(doc.Title),
+		Overview:      strings.TrimSpace(doc.Plot),
+		AirDate:       strings.TrimSpace(doc.Aired),
+		Runtime:       doc.Runtime,
+	}
+	for _, uid := range doc.UniqueIDs {
+		if strings.ToLower(uid.Type) == "tmdb" {
+			ep.ID, _ = strconv.Atoi(strings.TrimSpace(uid.Value))
+		}
+	}
+	if doc.Ratings != nil && len(doc.Ratings.Items) > 0 {
+		ep.Rating = doc.Ratings.Items[0].Value
+		ep.VoteCount = doc.Ratings.Items[0].Votes
+	}
+	return ep, nil
+}
+
+func firstNonEmpty(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
+}
+
+func extractProfilePath(thumb string) string {
+	thumb = strings.TrimSpace(thumb)
+	if thumb == "" {
+		return ""
+	}
+	if idx := strings.Index(thumb, "/t/p/"); idx >= 0 {
+		rest := thumb[idx+len("/t/p/"):]
+		if slash := strings.Index(rest, "/"); slash >= 0 {
+			return rest[slash:]
+		}
+	}
+	return thumb
 }
