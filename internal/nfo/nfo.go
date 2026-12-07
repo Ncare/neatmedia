@@ -71,10 +71,14 @@ type tvshowNFO struct {
 	Year          int        `xml:"year,omitempty"`
 	Premiered     string     `xml:"premiered,omitempty"`
 	Status        string     `xml:"status,omitempty"`
+	Season        int        `xml:"season,omitempty"`
+	Episode       int        `xml:"episode,omitempty"`
 	Ratings       *ratings   `xml:"ratings,omitempty"`
 	Genres        []string   `xml:"genre,omitempty"`
 	Countries     []string   `xml:"country,omitempty"`
 	Studios       []string   `xml:"studio,omitempty"`
+	Directors     []string   `xml:"director,omitempty"`
+	Credits       []string   `xml:"credits,omitempty"`
 	Actors        []actorXML `xml:"actor,omitempty"`
 }
 
@@ -145,9 +149,12 @@ func WriteTVShowNFO(destPath string, tv *tmdb.TVDetail, imageBase string) error 
 		Year:          tv.Year,
 		Premiered:     tv.FirstAirDate,
 		Status:        tv.Status,
+		Season:        tv.NumberOfSeasons,
+		Episode:       tv.NumberOfEpisodes,
 		Genres:        tv.Genres,
 		Countries:     tv.Countries,
 		Studios:       tv.Networks,
+		Credits:       tv.Creators,
 	}
 	if tv.ID > 0 {
 		doc.UniqueIDs = append(doc.UniqueIDs, uniqueID{Type: "tmdb", Default: true, Value: strconv.Itoa(tv.ID)})
@@ -271,18 +278,21 @@ func ReadTVShowNFO(path string) (*tmdb.TVDetail, error) {
 		return nil, err
 	}
 	tv := &tmdb.TVDetail{
-		ID:            doc.TMDBID,
-		IMDbID:        strings.TrimSpace(doc.IMDbID),
-		Title:         strings.TrimSpace(doc.Title),
-		OriginalTitle: strings.TrimSpace(doc.OriginalTitle),
-		Tagline:       strings.TrimSpace(doc.Tagline),
-		Overview:      strings.TrimSpace(doc.Plot),
-		FirstAirDate:  strings.TrimSpace(doc.Premiered),
-		Year:          doc.Year,
-		Status:        strings.TrimSpace(doc.Status),
-		Genres:        doc.Genres,
-		Countries:     doc.Countries,
-		Networks:      doc.Studios,
+		ID:               doc.TMDBID,
+		IMDbID:           strings.TrimSpace(doc.IMDbID),
+		Title:            strings.TrimSpace(doc.Title),
+		OriginalTitle:    strings.TrimSpace(doc.OriginalTitle),
+		Tagline:          strings.TrimSpace(doc.Tagline),
+		Overview:         strings.TrimSpace(doc.Plot),
+		FirstAirDate:     strings.TrimSpace(doc.Premiered),
+		Year:             doc.Year,
+		Status:           strings.TrimSpace(doc.Status),
+		NumberOfSeasons:  doc.Season,
+		NumberOfEpisodes: doc.Episode,
+		Genres:           doc.Genres,
+		Countries:        doc.Countries,
+		Networks:         doc.Studios,
+		Creators:         mergeUniqueStrings(doc.Credits, doc.Directors),
 	}
 	for _, uid := range doc.UniqueIDs {
 		switch strings.ToLower(uid.Type) {
@@ -362,4 +372,19 @@ func extractProfilePath(thumb string) string {
 		}
 	}
 	return thumb
+}
+
+func mergeUniqueStrings(lists ...[]string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, list := range lists {
+		for _, s := range list {
+			s = strings.TrimSpace(s)
+			if s != "" && !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }

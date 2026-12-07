@@ -1433,6 +1433,15 @@ func loadLocalTVMetadata(item *TVShowItem) {
 			}
 		}
 	}
+
+	if item.Meta != nil {
+		if item.Meta.NumberOfSeasons == 0 && len(seasonSeen) > 0 {
+			item.Meta.NumberOfSeasons = len(seasonSeen)
+		}
+		if item.Meta.NumberOfEpisodes == 0 && len(item.Episodes) > 0 {
+			item.Meta.NumberOfEpisodes = len(item.Episodes)
+		}
+	}
 }
 
 // moveFileSafe moves src to dst, falling back to copy+remove across drives/mount points.

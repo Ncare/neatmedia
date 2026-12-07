@@ -558,6 +558,10 @@ func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 				ProfilePath string `json:"profile_path"`
 				Order       int    `json:"order"`
 			} `json:"cast"`
+			Crew []struct {
+				Name string `json:"name"`
+				Job  string `json:"job"`
+			} `json:"crew"`
 		} `json:"credits"`
 		Images struct {
 			Posters   []rawImage `json:"posters"`
@@ -617,6 +621,17 @@ func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 	}
 	for _, cr := range raw.CreatedBy {
 		detail.Creators = appendUnique(detail.Creators, cr.Name)
+	}
+	if len(detail.Creators) == 0 {
+		for _, cr := range raw.Credits.Crew {
+			switch cr.Job {
+			case "Director", "Creator", "Executive Producer", "Series Director", "Writer":
+				detail.Creators = appendUnique(detail.Creators, cr.Name)
+			}
+			if len(detail.Creators) >= 3 {
+				break
+			}
+		}
 	}
 	for _, s := range raw.Seasons {
 		detail.Seasons = append(detail.Seasons, SeasonInfo{
