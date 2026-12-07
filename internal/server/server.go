@@ -197,12 +197,21 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		Path string `json:"path"`
 	}
+	linuxSysDirs := map[string]bool{
+		"app": true, "bin": true, "boot": true, "config": true, "dev": true,
+		"etc": true, "home": true, "lib": true, "lib64": true, "lost+found": true,
+		"opt": true, "proc": true, "root": true, "run": true, "sbin": true,
+		"srv": true, "sys": true, "tmp": true, "usr": true, "var": true,
+	}
 	out := make([]dirItem, 0)
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
 		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if runtime.GOOS == "linux" && dir == "/" && linuxSysDirs[e.Name()] {
 			continue
 		}
 		out = append(out, dirItem{
