@@ -1127,8 +1127,14 @@ async function saveSettings() {
       body: JSON.stringify(readSettingsForm()),
     });
     state.config = updated;
+    const [moviesData, tvData] = await Promise.all([
+      api('/api/movies'),
+      api('/api/tv'),
+    ]);
+    state.movies = moviesData.items || [];
+    state.tvShows = tvData.items || [];
     updateSidebar();
-    showToast('配置已保存');
+    showToast('配置已保存，工作台路径预览已刷新');
   } catch (err) {
     showToast(err.message);
   }
