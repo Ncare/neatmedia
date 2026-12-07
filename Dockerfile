@@ -1,14 +1,12 @@
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
-ARG TARGETOS
-ARG TARGETARCH
+FROM golang:1.27-alpine AS builder
 WORKDIR /src
 
 COPY go.mod go.sum ./
-RUN go mod download
-
 COPY . .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags="-s -w" -o /out/neatmedia-server ./cmd/server
+
+RUN go mod tidy && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -buildvcs=false -trimpath -ldflags="-s -w" -o /out/neatmedia-server ./cmd/server
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
