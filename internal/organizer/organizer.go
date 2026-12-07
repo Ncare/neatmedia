@@ -48,6 +48,7 @@ type MovieItem struct {
 	Size          int64             `json:"size"`
 	ParsedTitle   string            `json:"parsedTitle"`
 	ParsedYear    int               `json:"parsedYear"`
+	MediaInfo     parser.MediaInfo  `json:"mediaInfo"`
 	Status        Status            `json:"status"`
 	Error         string            `json:"error,omitempty"`
 	Conflict      bool              `json:"conflict"`
@@ -65,6 +66,7 @@ type TVEpisodeItem struct {
 	Size          int64               `json:"size"`
 	Season        int                 `json:"season"`
 	Episode       int                 `json:"episode"`
+	MediaInfo     parser.MediaInfo    `json:"mediaInfo"`
 	Meta          *tmdb.EpisodeDetail `json:"meta,omitempty"`
 	NFOPath       string              `json:"nfoPath,omitempty"`
 	ThumbPath     string              `json:"thumbPath,omitempty"`
@@ -81,6 +83,7 @@ type TVShowItem struct {
 	TotalSize     int64             `json:"totalSize"`
 	ParsedTitle   string            `json:"parsedTitle"`
 	ParsedYear    int               `json:"parsedYear"`
+	MediaInfo     parser.MediaInfo  `json:"mediaInfo"`
 	Status        Status            `json:"status"`
 	Error         string            `json:"error,omitempty"`
 	Conflict      bool              `json:"conflict"`
@@ -225,6 +228,7 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 				Size:        fi.Size(),
 				ParsedTitle: parsed.Title,
 				ParsedYear:  parsed.Year,
+				MediaInfo:   parser.ParseMediaInfo(entry.Name()),
 				Status:      StatusPending,
 			}
 			continue
@@ -267,6 +271,7 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 			Size:        bestSize,
 			ParsedTitle: parsed.Title,
 			ParsedYear:  parsed.Year,
+			MediaInfo:   parser.ParseMediaInfo(filepath.Base(bestPath), entry.Name()),
 			Status:      StatusPending,
 		}
 	}
@@ -330,8 +335,9 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 					FileName: d.Name(),
 					Ext:      strings.TrimPrefix(filepath.Ext(d.Name()), "."),
 					Size:     fi.Size(),
-					Season:   epParsed.Season,
-					Episode:  epParsed.Episode,
+					Season:    epParsed.Season,
+					Episode:   epParsed.Episode,
+					MediaInfo: parser.ParseMediaInfo(d.Name(), entry.Name()),
 				})
 				return nil
 			})
@@ -392,8 +398,9 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 				FileName: entry.Name(),
 				Ext:      strings.TrimPrefix(filepath.Ext(entry.Name()), "."),
 				Size:     fi.Size(),
-				Season:   epParsed.Season,
-				Episode:  epParsed.Episode,
+				Season:    epParsed.Season,
+				Episode:   epParsed.Episode,
+				MediaInfo: parser.ParseMediaInfo(entry.Name()),
 			})
 		}
 	}
@@ -682,7 +689,7 @@ func (e *Engine) RenameMovie(id string) (*MovieItem, error) {
 		return nil, errors.New("请先完成第 1 步「匹配刮削」")
 	}
 
-	rel := renderMovieRelPath(cfg.MovieTemplate, item.Meta, item.Ext)
+	rel := renderMovieRelPath(cfg.MovieTemplate, item)
 	newVideoPath := filepath.Join(item.SourceDir, rel)
 	newDir := filepath.Dir(newVideoPath)
 	oldDir := filepath.Dir(item.FilePath)
@@ -858,7 +865,7 @@ func (e *Engine) MoveMovie(id string) (*MovieItem, error) {
 		return nil, errors.New("请先完成第 1 步「匹配刮削」")
 	}
 
-	rel := renderMovieRelPath(cfg.MovieTemplate, item.Meta, item.Ext)
+	rel := renderMovieRelPath(cfg.MovieTemplate, item)
 	targetVideoPath := filepath.Join(cfg.MovieTargetDir, rel)
 	targetDir := filepath.Dir(targetVideoPath)
 	oldDir := filepath.Dir(item.FilePath)
@@ -1231,7 +1238,7 @@ func (e *Engine) refreshMoviePreviewsLocked(m *MovieItem, cfg config.Config) {
 		m.Conflict = false
 		return
 	}
-	rel := renderMovieRelPath(cfg.MovieTemplate, m.Meta, m.Ext)
+	rel := renderMovieRelPath(cfg.MovieTemplate, m)
 	m.RenamePreview = filepath.Join(m.SourceDir, rel)
 	if cfg.MovieTargetDir != "" {
 		m.MovePreview = filepath.Join(cfg.MovieTargetDir, rel)
@@ -1267,13 +1274,18 @@ func (e *Engine) refreshTVPreviewsLocked(tv *TVShowItem, cfg config.Config) {
 	tv.Conflict = anyConflict
 }
 
-func renderMovieRelPath(tpl string, meta *tmdb.MovieDetail, ext string) string {
+func renderMovieRelPath(tpl string, item *MovieItem) string {
 	return template.Render(tpl, template.Vars{
-		Title:         meta.Title,
-		OriginalTitle: meta.OriginalTitle,
-		Year:          meta.Year,
-		TMDBID:        meta.ID,
-		Ext:           ext,
+		Title:         item.Meta.Title,
+		OriginalTitle: item.Meta.OriginalTitle,
+		Year:          item.Meta.Year,
+		TMDBID:        item.Meta.ID,
+		Resolution:    item.MediaInfo.Resolution,
+		VideoCodec:    item.MediaInfo.VideoCodec,
+		AudioCodec:    item.MediaInfo.AudioCodec,
+		HDR:           item.MediaInfo.HDR,
+		Source:        item.MediaInfo.Source,
+		Ext:           item.Ext,
 	})
 }
 
@@ -1290,6 +1302,11 @@ func renderTVRelPath(tpl string, meta *tmdb.TVDetail, ep *TVEpisodeItem) string 
 		Season:        ep.Season,
 		Episode:       ep.Episode,
 		EpisodeTitle:  epTitle,
+		Resolution:    ep.MediaInfo.Resolution,
+		VideoCodec:    ep.MediaInfo.VideoCodec,
+		AudioCodec:    ep.MediaInfo.AudioCodec,
+		HDR:           ep.MediaInfo.HDR,
+		Source:        ep.MediaInfo.Source,
 		Ext:           ep.Ext,
 	})
 }

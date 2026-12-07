@@ -31,3 +31,20 @@ func TestRenderTVTemplate(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestRenderMediaSpecTokens(t *testing.T) {
+	got := Render("{title} ({year})/{title} - {original_title} [{resolution}] [{video_codec}] [{audio_codec}] [{hdr}].{ext}", Vars{
+		Title:         "星际穿越",
+		OriginalTitle: "Interstellar",
+		Year:          2014,
+		Resolution:    "2160p",
+		VideoCodec:    "HEVC",
+		AudioCodec:    "TrueHD Atmos",
+		HDR:           "",
+		Ext:           "mkv",
+	})
+	want := filepath.Join("星际穿越 (2014)", "星际穿越 - Interstellar [2160p] [HEVC] [TrueHD Atmos].mkv")
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

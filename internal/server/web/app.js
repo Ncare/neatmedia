@@ -445,6 +445,7 @@ function renderDetail() {
           <div class="tag-row">
             ${meta.rating ? `<span class="tag tag-rating">★ ${meta.rating}</span>` : ''}
             ${(meta.genres || []).map(g => `<span class="tag">${escapeHtml(g)}</span>`).join('')}
+            ${!isTV && item.mediaInfo ? [item.mediaInfo.resolution, item.mediaInfo.videoCodec, item.mediaInfo.audioCodec, item.mediaInfo.hdr, item.mediaInfo.source].filter(Boolean).map(t => `<span class="tag mono" style="color:var(--accent-text)">${escapeHtml(t)}</span>`).join('') : ''}
           </div>
 
           <p class="overview">${escapeHtml(meta.overview || '暂无简介')}</p>
@@ -1070,6 +1071,11 @@ function updateTemplatePreviews() {
     .replaceAll('{original_title}', 'Interstellar')
     .replaceAll('{year}', '2014')
     .replaceAll('{tmdb_id}', '157336')
+    .replaceAll('{resolution}', '2160p')
+    .replaceAll('{video_codec}', 'HEVC')
+    .replaceAll('{audio_codec}', 'TrueHD Atmos')
+    .replaceAll('{hdr}', 'HDR')
+    .replaceAll('{source}', 'BluRay')
     .replaceAll('{ext}', 'mkv')
     .replaceAll('/', sep);
   document.getElementById('preview-movie-tpl').textContent = `${mDir}${sep}${mRel}`;
@@ -1086,6 +1092,11 @@ function updateTemplatePreviews() {
     .replaceAll('{episode:02d}', '01')
     .replaceAll('{episode}', '1')
     .replaceAll('{episode_title}', '关于地狱的好消息')
+    .replaceAll('{resolution}', '2160p')
+    .replaceAll('{video_codec}', 'HEVC')
+    .replaceAll('{audio_codec}', 'EAC3 Atmos')
+    .replaceAll('{hdr}', 'DV')
+    .replaceAll('{source}', 'WEB-DL')
     .replaceAll('{ext}', 'mkv')
     .replaceAll('/', sep);
   document.getElementById('preview-tv-tpl').textContent = `${tDir}${sep}${tRel}`;

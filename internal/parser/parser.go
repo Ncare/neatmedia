@@ -39,6 +39,14 @@ type ParsedEpisode struct {
 	Episode   int    `json:"episode"`
 }
 
+type MediaInfo struct {
+	Resolution string `json:"resolution,omitempty"`
+	VideoCodec string `json:"videoCodec,omitempty"`
+	AudioCodec string `json:"audioCodec,omitempty"`
+	HDR        string `json:"hdr,omitempty"`
+	Source     string `json:"source,omitempty"`
+}
+
 var (
 	reSeasonEpisode   = regexp.MustCompile(`(?i)\bS(\d{1,2})\s*E(\d{1,3})\b`)
 	reAltSeasonEp     = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{1,3})\b`)
@@ -185,4 +193,124 @@ func cleanTitle(s string) string {
 	s = strings.Trim(s, " ()[]【】-")
 	s = reMultiSpace.ReplaceAllString(s, " ")
 	return strings.TrimSpace(s)
+}
+
+var (
+	reRes2160      = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(2160p|4k|uhd)(?:$|[\s._\-\]\)])`)
+	reRes1080      = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(1080[pi])(?:$|[\s._\-\]\)])`)
+	reRes720       = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(720p)(?:$|[\s._\-\]\)])`)
+	reRes480       = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(480p|576p)(?:$|[\s._\-\]\)])`)
+	reCodecHEVC    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(x265|h\.?265|hevc)(?:$|[\s._\-\]\)])`)
+	reCodecH264    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(x264|h\.?264|avc)(?:$|[\s._\-\]\)])`)
+	reCodecAV1     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(av1)(?:$|[\s._\-\]\)])`)
+	reCodecVP9     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(vp9)(?:$|[\s._\-\]\)])`)
+	reAudioTrueHD  = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(truehd)(?:$|[\s._\-\]\)])`)
+	reAudioAtmos   = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(atmos)(?:$|[\s._\-\]\)])`)
+	reAudioDTSHDMA = regexp.MustCompile(`(?i)dts[\s._\-]?hd[\s._\-]?ma`)
+	reAudioDTSX    = regexp.MustCompile(`(?i)dts[\s._\-]?x(?:$|[\s._\-\]\)])`)
+	reAudioDTS     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(dts)(?:$|[\s._\-\]\)])`)
+	reAudioEAC3    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(e-?ac-?3|ddp\d*(?:\.\d+)?|dd\+)(?:$|[\s._\-\]\)])`)
+	reAudioAC3     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(ac-?3|dd\d*(?:\.\d+)?)(?:$|[\s._\-\]\)])`)
+	reAudioFLAC    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(flac)(?:$|[\s._\-\]\)])`)
+	reAudioAAC     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(aac)(?:$|[\s._\-\]\)])`)
+	reAudioOpus    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(opus)(?:$|[\s._\-\]\)])`)
+	reHDRDV        = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(dv|dovi|dolby[\s._\-]?vision)(?:$|[\s._\-\]\)])`)
+	reHDR10Plus    = regexp.MustCompile(`(?i)hdr10\+|hdr10plus`)
+	reHDR10        = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(hdr10|hdr)(?:$|[\s._\-\]\)])`)
+	reSrcRemux     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(remux)(?:$|[\s._\-\]\)])`)
+	reSrcBluRay    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(blu-?ray|bdrip|bdremux)(?:$|[\s._\-\]\)])`)
+	reSrcWEBDL     = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(web-?dl)(?:$|[\s._\-\]\)])`)
+	reSrcWEBRip    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(webrip)(?:$|[\s._\-\]\)])`)
+	reSrcHDTV      = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(hdtv)(?:$|[\s._\-\]\)])`)
+)
+
+// ParseMediaInfo extracts resolution, video codec, audio codec, HDR, and source from file/folder names.
+func ParseMediaInfo(names ...string) MediaInfo {
+	joined := strings.Join(names, " ")
+	var info MediaInfo
+
+	switch {
+	case reRes2160.MatchString(joined):
+		info.Resolution = "2160p"
+	case reRes1080.MatchString(joined):
+		info.Resolution = "1080p"
+	case reRes720.MatchString(joined):
+		info.Resolution = "720p"
+	case reRes480.MatchString(joined):
+		info.Resolution = "480p"
+	}
+
+	switch {
+	case reCodecHEVC.MatchString(joined):
+		info.VideoCodec = "HEVC"
+	case reCodecH264.MatchString(joined):
+		info.VideoCodec = "H264"
+	case reCodecAV1.MatchString(joined):
+		info.VideoCodec = "AV1"
+	case reCodecVP9.MatchString(joined):
+		info.VideoCodec = "VP9"
+	}
+
+	hasAtmos := reAudioAtmos.MatchString(joined)
+	switch {
+	case reAudioTrueHD.MatchString(joined):
+		if hasAtmos {
+			info.AudioCodec = "TrueHD Atmos"
+		} else {
+			info.AudioCodec = "TrueHD"
+		}
+	case reAudioDTSHDMA.MatchString(joined):
+		info.AudioCodec = "DTS-HD MA"
+	case reAudioDTSX.MatchString(joined):
+		info.AudioCodec = "DTS-X"
+	case reAudioDTS.MatchString(joined):
+		info.AudioCodec = "DTS"
+	case reAudioEAC3.MatchString(joined):
+		if hasAtmos {
+			info.AudioCodec = "EAC3 Atmos"
+		} else {
+			info.AudioCodec = "EAC3"
+		}
+	case reAudioAC3.MatchString(joined):
+		info.AudioCodec = "AC3"
+	case reAudioFLAC.MatchString(joined):
+		info.AudioCodec = "FLAC"
+	case reAudioAAC.MatchString(joined):
+		info.AudioCodec = "AAC"
+	case reAudioOpus.MatchString(joined):
+		info.AudioCodec = "Opus"
+	case hasAtmos:
+		info.AudioCodec = "Atmos"
+	}
+
+	hasDV := reHDRDV.MatchString(joined)
+	hasHDR10Plus := reHDR10Plus.MatchString(joined)
+	hasHDR := reHDR10.MatchString(joined)
+	switch {
+	case hasDV && hasHDR10Plus:
+		info.HDR = "DV HDR10+"
+	case hasDV && hasHDR:
+		info.HDR = "DV HDR"
+	case hasDV:
+		info.HDR = "DV"
+	case hasHDR10Plus:
+		info.HDR = "HDR10+"
+	case hasHDR:
+		info.HDR = "HDR"
+	}
+
+	switch {
+	case reSrcRemux.MatchString(joined):
+		info.Source = "REMUX"
+	case reSrcBluRay.MatchString(joined):
+		info.Source = "BluRay"
+	case reSrcWEBDL.MatchString(joined):
+		info.Source = "WEB-DL"
+	case reSrcWEBRip.MatchString(joined):
+		info.Source = "WEBRip"
+	case reSrcHDTV.MatchString(joined):
+		info.Source = "HDTV"
+	}
+
+	return info
 }

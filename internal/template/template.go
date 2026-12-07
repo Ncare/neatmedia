@@ -16,6 +16,11 @@ type Vars struct {
 	Season        int
 	Episode       int
 	EpisodeTitle  string
+	Resolution    string
+	VideoCodec    string
+	AudioCodec    string
+	HDR           string
+	Source        string
 	Ext           string
 }
 
@@ -54,6 +59,11 @@ func Render(tpl string, v Vars) string {
 		"{episode:02d}", fmt.Sprintf("%02d", v.Episode),
 		"{episode}", strconv.Itoa(v.Episode),
 		"{episode_title}", SanitizeSegment(v.EpisodeTitle),
+		"{resolution}", SanitizeSegment(v.Resolution),
+		"{video_codec}", SanitizeSegment(v.VideoCodec),
+		"{audio_codec}", SanitizeSegment(v.AudioCodec),
+		"{hdr}", SanitizeSegment(v.HDR),
+		"{source}", SanitizeSegment(v.Source),
 		"{ext}", SanitizeSegment(ext),
 	)
 
@@ -63,6 +73,8 @@ func Render(tpl string, v Vars) string {
 	for _, p := range parts {
 		rendered := replacer.Replace(p)
 		rendered = strings.ReplaceAll(rendered, "()", "")
+		rendered = strings.ReplaceAll(rendered, "[]", "")
+		rendered = strings.ReplaceAll(rendered, " .", ".")
 		rendered = strings.ReplaceAll(rendered, " - .", ".")
 		rendered = strings.TrimSuffix(rendered, " -")
 		rendered = reSpaces.ReplaceAllString(rendered, " ")

@@ -39,3 +39,14 @@ func TestParseEpisode(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMediaInfo(t *testing.T) {
+	got := ParseMediaInfo("Interstellar.2014.2160p.UHD.BluRay.x265.HDR.TrueHD.7.1.Atmos.mkv")
+	if got.Resolution != "2160p" || got.VideoCodec != "HEVC" || got.AudioCodec != "TrueHD Atmos" || got.HDR != "HDR" || got.Source != "BluRay" {
+		t.Fatalf("ParseMediaInfo mismatch: %+v", got)
+	}
+	got2 := ParseMediaInfo("Severance.S01E01.1080p.ATVP.WEB-DL.DDP5.1.DV.H.264.mkv")
+	if got2.Resolution != "1080p" || got2.VideoCodec != "H264" || got2.AudioCodec != "EAC3" || got2.HDR != "DV" || got2.Source != "WEB-DL" {
+		t.Fatalf("ParseMediaInfo #2 mismatch: %+v", got2)
+	}
+}
