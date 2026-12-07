@@ -15,10 +15,12 @@ const (
 )
 
 type Config struct {
-	MovieSourceDir string `json:"movieSourceDir"`
-	MovieTargetDir string `json:"movieTargetDir"`
-	TVSourceDir    string `json:"tvSourceDir"`
-	TVTargetDir    string `json:"tvTargetDir"`
+	MovieSourceDir  string   `json:"movieSourceDir"`
+	MovieTargetDir  string   `json:"movieTargetDir"`
+	MovieTargetDirs []string `json:"movieTargetDirs"`
+	TVSourceDir     string   `json:"tvSourceDir"`
+	TVTargetDir     string   `json:"tvTargetDir"`
+	TVTargetDirs    []string `json:"tvTargetDirs"`
 
 	MovieTemplate string `json:"movieTemplate"`
 	TVTemplate    string `json:"tvTemplate"`
@@ -87,6 +89,29 @@ func (c *Config) ApplyDefaults() {
 	if c.Theme == "" {
 		c.Theme = def.Theme
 	}
+	c.MovieTargetDirs = ensureDirInList(c.MovieTargetDirs, c.MovieTargetDir)
+	if c.MovieTargetDir == "" && len(c.MovieTargetDirs) > 0 {
+		c.MovieTargetDir = c.MovieTargetDirs[0]
+	}
+	c.TVTargetDirs = ensureDirInList(c.TVTargetDirs, c.TVTargetDir)
+	if c.TVTargetDir == "" && len(c.TVTargetDirs) > 0 {
+		c.TVTargetDir = c.TVTargetDirs[0]
+	}
+}
+
+func ensureDirInList(list []string, active string) []string {
+	seen := make(map[string]bool)
+	out := make([]string, 0, len(list)+1)
+	for _, d := range list {
+		if d != "" && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	if active != "" && !seen[active] {
+		out = append([]string{active}, out...)
+	}
+	return out
 }
 
 type Store struct {

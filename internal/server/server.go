@@ -263,8 +263,11 @@ func (s *Server) handleLocalImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.opts.Store.Get()
+	roots := []string{cfg.MovieSourceDir, cfg.MovieTargetDir, cfg.TVSourceDir, cfg.TVTargetDir}
+	roots = append(roots, cfg.MovieTargetDirs...)
+	roots = append(roots, cfg.TVTargetDirs...)
 	allowed := false
-	for _, root := range []string{cfg.MovieSourceDir, cfg.MovieTargetDir, cfg.TVSourceDir, cfg.TVTargetDir} {
+	for _, root := range roots {
 		root = strings.TrimSpace(root)
 		if root == "" {
 			continue
