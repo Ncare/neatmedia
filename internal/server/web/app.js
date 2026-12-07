@@ -188,14 +188,12 @@ function renderFilterPills() {
     pending: items.filter(i => i.status === 'pending' || i.status === 'unmatched').length,
     scraped: items.filter(i => i.status === 'scraped').length,
     renamed: items.filter(i => i.status === 'renamed').length,
-    moved: items.filter(i => i.status === 'moved').length,
   };
   const defs = [
     ['all', `全部 ${counts.all}`],
     ['pending', `待刮削 ${counts.pending}`],
     ['scraped', `已刮削 ${counts.scraped}`],
     ['renamed', `已重命名 ${counts.renamed}`],
-    ['moved', `已入库 ${counts.moved}`],
   ];
   document.getElementById('filter-pills').innerHTML = defs.map(([k, label]) => `
     <button class="filter-pill ${state.filter === k ? 'active' : ''}" onclick="setFilter('${k}')">${label}</button>
@@ -214,7 +212,6 @@ function filteredItems() {
     if (state.filter === 'pending' && item.status !== 'pending' && item.status !== 'unmatched') return false;
     if (state.filter === 'scraped' && item.status !== 'scraped') return false;
     if (state.filter === 'renamed' && item.status !== 'renamed') return false;
-    if (state.filter === 'moved' && item.status !== 'moved') return false;
     if (!q) return true;
     const hay = `${item.fileName || item.dirName || ''} ${item.parsedTitle || ''} ${item.meta?.title || ''} ${item.meta?.originalTitle || ''}`.toLowerCase();
     return hay.includes(q);
@@ -586,8 +583,20 @@ async function runStep(step) {
 
 function applyListUpdate(isTV, items) {
   if (!items) return;
-  if (isTV) state.tvShows = items;
-  else state.movies = items;
+  const validIds = new Set(items.map(i => i.id));
+  if (isTV) {
+    state.tvShows = items;
+    state.checkedTV = new Set([...state.checkedTV].filter(id => validIds.has(id)));
+    if (!validIds.has(state.selectedTVId)) {
+      state.selectedTVId = items[0]?.id || null;
+    }
+  } else {
+    state.movies = items;
+    state.checkedMovies = new Set([...state.checkedMovies].filter(id => validIds.has(id)));
+    if (!validIds.has(state.selectedMovieId)) {
+      state.selectedMovieId = items[0]?.id || null;
+    }
+  }
   updateSidebar();
   renderFilterPills();
   renderList();

@@ -913,6 +913,7 @@ func (e *Engine) MoveMovie(id string) (*MovieItem, error) {
 	item.Status = StatusMoved
 	item.Conflict = false
 	item.Error = ""
+	delete(e.movies, id)
 
 	detail := fmt.Sprintf("第 3 步 [移动入库] · 已移动至 %s", targetVideoPath)
 	if cleanedCount > 0 {
@@ -1019,6 +1020,9 @@ func (e *Engine) MoveTV(id string) (*TVShowItem, error) {
 
 	item.Status = StatusMoved
 	item.Conflict = skippedCount > 0
+	if skippedCount == 0 {
+		delete(e.tvShows, id)
+	}
 	detail := fmt.Sprintf("第 3 步 [移动入库] · 成功移动 %d 集", movedCount)
 	if skippedCount > 0 {
 		detail += fmt.Sprintf("，跳过 %d 个冲突文件", skippedCount)
