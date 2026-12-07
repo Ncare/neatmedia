@@ -1487,7 +1487,11 @@ func moveFileSafe(src, dst string, overwrite bool) error {
 		return nil
 	}
 
-	// Cross-device fallback: copy to temp then rename, then remove src.
+	// Cross-device fallback: stream copy to temp file, verify byte count + sync, then atomic rename & remove src.
+	srcInfo, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err
@@ -1498,15 +1502,25 @@ func moveFileSafe(src, dst string, overwrite bool) error {
 		in.Close()
 		return err
 	}
-	_, copyErr := io.Copy(out, in)
+	written, copyErr := io.Copy(out, in)
+	var syncErr error
+	if copyErr == nil {
+		syncErr = out.Sync()
+	}
 	closeOutErr := out.Close()
 	in.Close()
-	if copyErr != nil || closeOutErr != nil {
+	if copyErr != nil || syncErr != nil || closeOutErr != nil || written != srcInfo.Size() {
 		_ = os.Remove(tmpDst)
 		if copyErr != nil {
 			return copyErr
 		}
-		return closeOutErr
+		if syncErr != nil {
+			return syncErr
+		}
+		if closeOutErr != nil {
+			return closeOutErr
+		}
+		return fmt.Errorf("跨盘移动字节数不一致 (期望 %d, 实际 %d)，已保留源文件", srcInfo.Size(), written)
 	}
 	if err := os.Rename(tmpDst, dst); err != nil {
 		_ = os.Remove(tmpDst)
