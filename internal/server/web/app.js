@@ -225,8 +225,17 @@ function renderList() {
   const isTV = state.activeTab === 'tv';
 
   document.getElementById('list-count').textContent = `${list.length} 项`;
-  document.getElementById('selected-count').textContent = `已选 ${checked.size} 项`;
+  const selItem = currentItems().find(i => i.id === selId);
+  const scopeLabel = checked.size > 0
+    ? `批量已选 ${checked.size} 项`
+    : (selItem ? '单条模式（操作当前选中项）' : '未选择项目');
+  document.getElementById('selected-count').textContent = scopeLabel;
   document.getElementById('select-all-cb').checked = list.length > 0 && list.every(i => checked.has(i.id));
+
+  const suffix = checked.size > 0 ? ` (${checked.size})` : '';
+  document.getElementById('btn-step-scrape').innerHTML = `<span class="step-num">1</span> 匹配刮削${suffix}`;
+  document.getElementById('btn-step-rename').innerHTML = `<span class="step-num">2</span> 重命名${suffix}`;
+  document.getElementById('btn-step-move').innerHTML = `<span class="step-num">3</span> 移动入库${suffix}`;
 
   const container = document.getElementById('items-list');
   if (list.length === 0) {
@@ -496,11 +505,11 @@ async function scanCurrent() {
     });
     if (isTV) {
       state.tvShows = data.items || [];
-      state.checkedTV = new Set(state.tvShows.map(i => i.id));
+      state.checkedTV = new Set();
       state.selectedTVId = state.tvShows[0]?.id || null;
     } else {
       state.movies = data.items || [];
-      state.checkedMovies = new Set(state.movies.map(i => i.id));
+      state.checkedMovies = new Set();
       state.selectedMovieId = state.movies[0]?.id || null;
     }
     updateSidebar();
@@ -538,9 +547,12 @@ async function scrapeSingle(id) {
 async function runStep(step) {
   if (state.busy) return;
   const isTV = state.activeTab === 'tv';
-  const ids = Array.from(currentCheckedSet());
+  const checkedIds = Array.from(currentCheckedSet());
+  const ids = checkedIds.length > 0
+    ? checkedIds
+    : (currentSelectedId() ? [currentSelectedId()] : []);
   if (ids.length === 0) {
-    showToast('请先在左侧勾选要处理的项目');
+    showToast('请先在左侧选择要处理的项目');
     return;
   }
 
