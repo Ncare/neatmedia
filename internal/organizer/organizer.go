@@ -1,0 +1,1153 @@
+package organizer
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"neatmedia/internal/config"
+	"neatmedia/internal/nfo"
+	"neatmedia/internal/parser"
+	"neatmedia/internal/template"
+	"neatmedia/internal/tmdb"
+)
+
+type Status string
+
+const (
+	StatusPending   Status = "pending"
+	StatusMatched   Status = "matched"
+	StatusScraped   Status = "scraped"
+	StatusRenamed   Status = "renamed"
+	StatusMoved     Status = "moved"
+	StatusSkipped   Status = "skipped"
+	StatusUnmatched Status = "unmatched"
+)
+
+type CompanionFiles struct {
+	NFO    string `json:"nfo,omitempty"`
+	Poster string `json:"poster,omitempty"`
+	Fanart string `json:"fanart,omitempty"`
+}
+
+type MovieItem struct {
+	ID            string            `json:"id"`
+	SourceDir     string            `json:"sourceDir"`
+	FilePath      string            `json:"filePath"`
+	FileName      string            `json:"fileName"`
+	Ext           string            `json:"ext"`
+	Size          int64             `json:"size"`
+	ParsedTitle   string            `json:"parsedTitle"`
+	ParsedYear    int               `json:"parsedYear"`
+	Status        Status            `json:"status"`
+	Error         string            `json:"error,omitempty"`
+	Conflict      bool              `json:"conflict"`
+	RenamePreview string            `json:"renamePreview"`
+	MovePreview   string            `json:"movePreview"`
+	Meta          *tmdb.MovieDetail `json:"meta,omitempty"`
+	Companions    CompanionFiles    `json:"companions"`
+}
+
+type TVEpisodeItem struct {
+	FilePath      string              `json:"filePath"`
+	FileName      string              `json:"fileName"`
+	Ext           string              `json:"ext"`
+	Size          int64               `json:"size"`
+	Season        int                 `json:"season"`
+	Episode       int                 `json:"episode"`
+	Meta          *tmdb.EpisodeDetail `json:"meta,omitempty"`
+	NFOPath       string              `json:"nfoPath,omitempty"`
+	ThumbPath     string              `json:"thumbPath,omitempty"`
+	RenamePreview string              `json:"renamePreview"`
+	MovePreview   string              `json:"movePreview"`
+	Conflict      bool                `json:"conflict"`
+}
+
+type TVShowItem struct {
+	ID            string            `json:"id"`
+	SourceDir     string            `json:"sourceDir"`
+	ShowDir       string            `json:"showDir"`
+	DirName       string            `json:"dirName"`
+	TotalSize     int64             `json:"totalSize"`
+	ParsedTitle   string            `json:"parsedTitle"`
+	ParsedYear    int               `json:"parsedYear"`
+	Status        Status            `json:"status"`
+	Error         string            `json:"error,omitempty"`
+	Conflict      bool              `json:"conflict"`
+	Meta          *tmdb.TVDetail    `json:"meta,omitempty"`
+	Episodes      []*TVEpisodeItem  `json:"episodes"`
+	Companions    CompanionFiles    `json:"companions"`
+	SeasonPosters map[int]string    `json:"seasonPosters,omitempty"`
+}
+
+type HistoryEntry struct {
+	ID        string `json:"id"`
+	Time      string `json:"time"`
+	MediaType string `json:"mediaType"` // movie | tv
+	Step      string `json:"step"`      // scrape | rename | move
+	Title     string `json:"title"`
+	Status    string `json:"status"` // success | skipped | error
+	Detail    string `json:"detail"`
+}
+
+type Engine struct {
+	mu      sync.RWMutex
+	store   *config.Store
+	movies  map[string]*MovieItem
+	tvShows map[string]*TVShowItem
+	history []HistoryEntry
+}
+
+func NewEngine(store *config.Store) *Engine {
+	return &Engine{
+		store:   store,
+		movies:  make(map[string]*MovieItem),
+		tvShows: make(map[string]*TVShowItem),
+		history: make([]HistoryEntry, 0),
+	}
+}
+
+func makeID(s string) string {
+	sum := sha1.Sum([]byte(strings.ToLower(filepath.Clean(s))))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (e *Engine) addHistory(mediaType, step, title, status, detail string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	entry := HistoryEntry{
+		ID:        fmt.Sprintf("%d", time.Now().UnixNano()),
+		Time:      time.Now().Format("15:04:05"),
+		MediaType: mediaType,
+		Step:      step,
+		Title:     title,
+		Status:    status,
+		Detail:    detail,
+	}
+	e.history = append([]HistoryEntry{entry}, e.history...)
+	if len(e.history) > 200 {
+		e.history = e.history[:200]
+	}
+}
+
+func (e *Engine) GetHistory() []HistoryEntry {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]HistoryEntry, len(e.history))
+	copy(out, e.history)
+	return out
+}
+
+func (e *Engine) ClearHistory() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.history = e.history[:0]
+}
+
+func (e *Engine) ListMovies() []*MovieItem {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	cfg := e.store.Get()
+	out := make([]*MovieItem, 0, len(e.movies))
+	for _, m := range e.movies {
+		e.refreshMoviePreviewsLocked(m, cfg)
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].FileName) < strings.ToLower(out[j].FileName)
+	})
+	return out
+}
+
+func (e *Engine) ListTVShows() []*TVShowItem {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	cfg := e.store.Get()
+	out := make([]*TVShowItem, 0, len(e.tvShows))
+	for _, tv := range e.tvShows {
+		e.refreshTVPreviewsLocked(tv, cfg)
+		out = append(out, tv)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].DirName) < strings.ToLower(out[j].DirName)
+	})
+	return out
+}
+
+func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
+	sourceDir = strings.TrimSpace(sourceDir)
+	if sourceDir == "" {
+		sourceDir = e.store.Get().MovieSourceDir
+	}
+	if sourceDir == "" {
+		return nil, errors.New("请先选择或配置电影源目录")
+	}
+	info, err := os.Stat(sourceDir)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("电影源目录不存在或无法访问: %s", sourceDir)
+	}
+
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		return nil, err
+	}
+
+	scanned := make(map[string]*MovieItem)
+	for _, entry := range entries {
+		full := filepath.Join(sourceDir, entry.Name())
+		if !entry.IsDir() {
+			if !parser.IsVideoFile(entry.Name()) {
+				continue
+			}
+			fi, err := entry.Info()
+			if err != nil {
+				continue
+			}
+			parsed := parser.ParseMovie(entry.Name())
+			id := makeID(full)
+			scanned[id] = &MovieItem{
+				ID:          id,
+				SourceDir:   sourceDir,
+				FilePath:    full,
+				FileName:    entry.Name(),
+				Ext:         strings.TrimPrefix(filepath.Ext(entry.Name()), "."),
+				Size:        fi.Size(),
+				ParsedTitle: parsed.Title,
+				ParsedYear:  parsed.Year,
+				Status:      StatusPending,
+			}
+			continue
+		}
+
+		// Subfolder: find the largest video file inside (skips trailers/samples).
+		var bestPath string
+		var bestSize int64
+		_ = filepath.WalkDir(full, func(p string, d os.DirEntry, walkErr error) error {
+			if walkErr != nil || d.IsDir() {
+				return nil
+			}
+			if !parser.IsVideoFile(d.Name()) {
+				return nil
+			}
+			fi, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			if fi.Size() > bestSize {
+				bestSize = fi.Size()
+				bestPath = p
+			}
+			return nil
+		})
+		if bestPath == "" {
+			continue
+		}
+		parsed := parser.ParseMovie(entry.Name())
+		if parsed.Title == "" {
+			parsed = parser.ParseMovie(filepath.Base(bestPath))
+		}
+		id := makeID(bestPath)
+		scanned[id] = &MovieItem{
+			ID:          id,
+			SourceDir:   sourceDir,
+			FilePath:    bestPath,
+			FileName:    filepath.Base(bestPath),
+			Ext:         strings.TrimPrefix(filepath.Ext(bestPath), "."),
+			Size:        bestSize,
+			ParsedTitle: parsed.Title,
+			ParsedYear:  parsed.Year,
+			Status:      StatusPending,
+		}
+	}
+
+	e.mu.Lock()
+	// Preserve already-scraped state for unchanged files.
+	for id, item := range scanned {
+		if existing, ok := e.movies[id]; ok && existing.Meta != nil {
+			item.Meta = existing.Meta
+			item.Status = existing.Status
+			item.Companions = existing.Companions
+		}
+	}
+	e.movies = scanned
+	e.mu.Unlock()
+
+	return e.ListMovies(), nil
+}
+
+func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
+	sourceDir = strings.TrimSpace(sourceDir)
+	if sourceDir == "" {
+		sourceDir = e.store.Get().TVSourceDir
+	}
+	if sourceDir == "" {
+		return nil, errors.New("请先选择或配置剧集源目录")
+	}
+	info, err := os.Stat(sourceDir)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("剧集源目录不存在或无法访问: %s", sourceDir)
+	}
+
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		return nil, err
+	}
+
+	scanned := make(map[string]*TVShowItem)
+	looseGroups := make(map[string]*TVShowItem)
+
+	for _, entry := range entries {
+		full := filepath.Join(sourceDir, entry.Name())
+		if entry.IsDir() {
+			showTitle, showYear := parser.ParseTVShowName(entry.Name())
+			var episodes []*TVEpisodeItem
+			var totalSize int64
+			_ = filepath.WalkDir(full, func(p string, d os.DirEntry, walkErr error) error {
+				if walkErr != nil || d.IsDir() || !parser.IsVideoFile(d.Name()) {
+					return nil
+				}
+				fi, err := d.Info()
+				if err != nil {
+					return nil
+				}
+				epParsed := parser.ParseEpisode(p, showTitle, showYear)
+				totalSize += fi.Size()
+				episodes = append(episodes, &TVEpisodeItem{
+					FilePath: p,
+					FileName: d.Name(),
+					Ext:      strings.TrimPrefix(filepath.Ext(d.Name()), "."),
+					Size:     fi.Size(),
+					Season:   epParsed.Season,
+					Episode:  epParsed.Episode,
+				})
+				return nil
+			})
+			if len(episodes) == 0 {
+				continue
+			}
+			sort.Slice(episodes, func(i, j int) bool {
+				if episodes[i].Season != episodes[j].Season {
+					return episodes[i].Season < episodes[j].Season
+				}
+				if episodes[i].Episode != episodes[j].Episode {
+					return episodes[i].Episode < episodes[j].Episode
+				}
+				return episodes[i].FileName < episodes[j].FileName
+			})
+			id := makeID(full)
+			scanned[id] = &TVShowItem{
+				ID:            id,
+				SourceDir:     sourceDir,
+				ShowDir:       full,
+				DirName:       entry.Name(),
+				TotalSize:     totalSize,
+				ParsedTitle:   showTitle,
+				ParsedYear:    showYear,
+				Status:        StatusPending,
+				Episodes:      episodes,
+				SeasonPosters: make(map[int]string),
+			}
+		} else if parser.IsVideoFile(entry.Name()) {
+			fi, err := entry.Info()
+			if err != nil {
+				continue
+			}
+			epParsed := parser.ParseEpisode(full, "", 0)
+			groupKey := strings.ToLower(epParsed.ShowTitle)
+			if groupKey == "" {
+				groupKey = entry.Name()
+			}
+			grp, ok := looseGroups[groupKey]
+			if !ok {
+				id := makeID(filepath.Join(sourceDir, groupKey))
+				grp = &TVShowItem{
+					ID:            id,
+					SourceDir:     sourceDir,
+					ShowDir:       sourceDir,
+					DirName:       epParsed.ShowTitle,
+					ParsedTitle:   epParsed.ShowTitle,
+					ParsedYear:    epParsed.Year,
+					Status:        StatusPending,
+					SeasonPosters: make(map[int]string),
+				}
+				looseGroups[groupKey] = grp
+				scanned[id] = grp
+			}
+			grp.TotalSize += fi.Size()
+			grp.Episodes = append(grp.Episodes, &TVEpisodeItem{
+				FilePath: full,
+				FileName: entry.Name(),
+				Ext:      strings.TrimPrefix(filepath.Ext(entry.Name()), "."),
+				Size:     fi.Size(),
+				Season:   epParsed.Season,
+				Episode:  epParsed.Episode,
+			})
+		}
+	}
+
+	e.mu.Lock()
+	for id, item := range scanned {
+		if existing, ok := e.tvShows[id]; ok && existing.Meta != nil {
+			item.Meta = existing.Meta
+			item.Status = existing.Status
+			item.Companions = existing.Companions
+			item.SeasonPosters = existing.SeasonPosters
+		}
+	}
+	e.tvShows = scanned
+	e.mu.Unlock()
+
+	return e.ListTVShows(), nil
+}
+
+// Step 1: Match & Scrape Movie (writes NFO + downloads poster & fanart in source dir).
+func (e *Engine) ScrapeMovie(ctx context.Context, id string, manualTMDBID int, posterPath string, backdropPath string) (*MovieItem, error) {
+	cfg := e.store.Get()
+	client, err := tmdb.NewClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	e.mu.RLock()
+	item, ok := e.movies[id]
+	e.mu.RUnlock()
+	if !ok {
+		return nil, errors.New("未找到该电影项目")
+	}
+
+	tmdbID := manualTMDBID
+	if tmdbID == 0 {
+		if item.Meta != nil && item.Meta.ID > 0 {
+			tmdbID = item.Meta.ID
+		} else {
+			results, err := client.SearchMovies(ctx, item.ParsedTitle, item.ParsedYear)
+			if err != nil {
+				e.setMovieError(id, err.Error())
+				return nil, err
+			}
+			if len(results) == 0 {
+				e.mu.Lock()
+				item.Status = StatusUnmatched
+				item.Error = "TMDB 未搜索到匹配结果，请尝试手动搜索"
+				e.mu.Unlock()
+				return item, nil
+			}
+			tmdbID = results[0].ID
+		}
+	}
+
+	detail, err := client.GetMovieDetails(ctx, tmdbID)
+	if err != nil {
+		e.setMovieError(id, err.Error())
+		return nil, err
+	}
+	if posterPath != "" {
+		detail.PosterPath = posterPath
+	}
+	if backdropPath != "" {
+		detail.BackdropPath = backdropPath
+	}
+
+	// Write NFO and download artwork in source directory.
+	videoDir := filepath.Dir(item.FilePath)
+	isLoose := filepath.Clean(videoDir) == filepath.Clean(item.SourceDir)
+	baseName := strings.TrimSuffix(filepath.Base(item.FilePath), filepath.Ext(item.FilePath))
+
+	var comp CompanionFiles
+	if cfg.GenerateNFO {
+		nfoPath := filepath.Join(videoDir, "movie.nfo")
+		if isLoose {
+			nfoPath = filepath.Join(videoDir, baseName+".nfo")
+		}
+		if err := nfo.WriteMovieNFO(nfoPath, detail, cfg.TMDBImageBase); err != nil {
+			return nil, fmt.Errorf("写入 movie.nfo 失败: %w", err)
+		}
+		comp.NFO = nfoPath
+	}
+	if cfg.DownloadPoster && detail.PosterPath != "" {
+		pPath := filepath.Join(videoDir, "poster.jpg")
+		if isLoose {
+			pPath = filepath.Join(videoDir, baseName+"-poster.jpg")
+		}
+		if err := client.DownloadImage(ctx, detail.PosterPath, "w780", pPath); err == nil {
+			comp.Poster = pPath
+		}
+	}
+	if cfg.DownloadFanart && detail.BackdropPath != "" {
+		fPath := filepath.Join(videoDir, "fanart.jpg")
+		if isLoose {
+			fPath = filepath.Join(videoDir, baseName+"-fanart.jpg")
+		}
+		if err := client.DownloadImage(ctx, detail.BackdropPath, "w1280", fPath); err == nil {
+			comp.Fanart = fPath
+		}
+	}
+
+	e.mu.Lock()
+	item.Meta = detail
+	item.Companions = comp
+	item.Status = StatusScraped
+	item.Error = ""
+	e.refreshMoviePreviewsLocked(item, cfg)
+	e.mu.Unlock()
+
+	e.addHistory("movie", "scrape", fmt.Sprintf("%s (%d)", detail.Title, detail.Year), "success",
+		"第 1 步 [匹配刮削] · 已写入 NFO 并下载海报/背景图")
+	return item, nil
+}
+
+// Step 1: Match & Scrape TV Show (writes tvshow.nfo, season posters, episode NFOs & episode thumbs).
+func (e *Engine) ScrapeTV(ctx context.Context, id string, manualTMDBID int, posterPath string, backdropPath string) (*TVShowItem, error) {
+	cfg := e.store.Get()
+	client, err := tmdb.NewClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	e.mu.RLock()
+	item, ok := e.tvShows[id]
+	e.mu.RUnlock()
+	if !ok {
+		return nil, errors.New("未找到该剧集项目")
+	}
+
+	tmdbID := manualTMDBID
+	if tmdbID == 0 {
+		if item.Meta != nil && item.Meta.ID > 0 {
+			tmdbID = item.Meta.ID
+		} else {
+			results, err := client.SearchTV(ctx, item.ParsedTitle, item.ParsedYear)
+			if err != nil {
+				e.setTVError(id, err.Error())
+				return nil, err
+			}
+			if len(results) == 0 {
+				e.mu.Lock()
+				item.Status = StatusUnmatched
+				item.Error = "TMDB 未搜索到匹配剧集，请尝试手动搜索"
+				e.mu.Unlock()
+				return item, nil
+			}
+			tmdbID = results[0].ID
+		}
+	}
+
+	detail, err := client.GetTVDetails(ctx, tmdbID)
+	if err != nil {
+		e.setTVError(id, err.Error())
+		return nil, err
+	}
+	if posterPath != "" {
+		detail.PosterPath = posterPath
+	}
+	if backdropPath != "" {
+		detail.BackdropPath = backdropPath
+	}
+
+	// Collect unique seasons present in episodes.
+	seasonSet := make(map[int]bool)
+	for _, ep := range item.Episodes {
+		if ep.Season > 0 {
+			seasonSet[ep.Season] = true
+		}
+	}
+
+	seasonEpMap := make(map[int]map[int]*tmdb.EpisodeDetail)
+	for sNum := range seasonSet {
+		eps, err := client.GetSeasonEpisodes(ctx, tmdbID, sNum)
+		if err != nil {
+			continue
+		}
+		m := make(map[int]*tmdb.EpisodeDetail, len(eps))
+		for i := range eps {
+			epCopy := eps[i]
+			m[epCopy.EpisodeNumber] = &epCopy
+		}
+		seasonEpMap[sNum] = m
+	}
+
+	showRoot := item.ShowDir
+	var comp CompanionFiles
+	seasonPosters := make(map[int]string)
+
+	if cfg.GenerateNFO {
+		nfoPath := filepath.Join(showRoot, "tvshow.nfo")
+		if err := nfo.WriteTVShowNFO(nfoPath, detail, cfg.TMDBImageBase); err != nil {
+			return nil, fmt.Errorf("写入 tvshow.nfo 失败: %w", err)
+		}
+		comp.NFO = nfoPath
+	}
+	if cfg.DownloadPoster && detail.PosterPath != "" {
+		pPath := filepath.Join(showRoot, "poster.jpg")
+		if err := client.DownloadImage(ctx, detail.PosterPath, "w780", pPath); err == nil {
+			comp.Poster = pPath
+		}
+	}
+	if cfg.DownloadFanart && detail.BackdropPath != "" {
+		fPath := filepath.Join(showRoot, "fanart.jpg")
+		if err := client.DownloadImage(ctx, detail.BackdropPath, "w1280", fPath); err == nil {
+			comp.Fanart = fPath
+		}
+	}
+	if cfg.DownloadSeasonPoster {
+		for _, s := range detail.Seasons {
+			if seasonSet[s.SeasonNumber] && s.PosterPath != "" {
+				spPath := filepath.Join(showRoot, fmt.Sprintf("season%02d-poster.jpg", s.SeasonNumber))
+				if err := client.DownloadImage(ctx, s.PosterPath, "w780", spPath); err == nil {
+					seasonPosters[s.SeasonNumber] = spPath
+				}
+			}
+		}
+	}
+
+	for _, ep := range item.Episodes {
+		if m, ok := seasonEpMap[ep.Season]; ok {
+			if epMeta, ok := m[ep.Episode]; ok {
+				ep.Meta = epMeta
+				epBase := strings.TrimSuffix(ep.FilePath, filepath.Ext(ep.FilePath))
+				if cfg.GenerateNFO {
+					epNFO := epBase + ".nfo"
+					if err := nfo.WriteEpisodeNFO(epNFO, detail.Title, epMeta); err == nil {
+						ep.NFOPath = epNFO
+					}
+				}
+				if cfg.DownloadEpisodeThumb && epMeta.StillPath != "" {
+					thumb := epBase + "-thumb.jpg"
+					if err := client.DownloadImage(ctx, epMeta.StillPath, "w500", thumb); err == nil {
+						ep.ThumbPath = thumb
+					}
+				}
+			}
+		}
+	}
+
+	e.mu.Lock()
+	item.Meta = detail
+	item.Companions = comp
+	item.SeasonPosters = seasonPosters
+	item.Status = StatusScraped
+	item.Error = ""
+	e.refreshTVPreviewsLocked(item, cfg)
+	e.mu.Unlock()
+
+	e.addHistory("tv", "scrape", fmt.Sprintf("%s (%d)", detail.Title, detail.Year), "success",
+		fmt.Sprintf("第 1 步 [匹配刮削] · 已写入 tvshow.nfo、季海报及 %d 集单集 NFO/剧照", len(item.Episodes)))
+	return item, nil
+}
+
+// Step 2: Rename Movie inside source directory (syncs companion NFO & artwork).
+func (e *Engine) RenameMovie(id string) (*MovieItem, error) {
+	cfg := e.store.Get()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	item, ok := e.movies[id]
+	if !ok {
+		return nil, errors.New("未找到该电影项目")
+	}
+	if item.Meta == nil {
+		return nil, errors.New("请先完成第 1 步「匹配刮削」")
+	}
+
+	rel := renderMovieRelPath(cfg.MovieTemplate, item.Meta, item.Ext)
+	newVideoPath := filepath.Join(item.SourceDir, rel)
+	newDir := filepath.Dir(newVideoPath)
+	oldDir := filepath.Dir(item.FilePath)
+
+	if filepath.Clean(item.FilePath) != filepath.Clean(newVideoPath) {
+		if err := moveFileSafe(item.FilePath, newVideoPath, true); err != nil {
+			return nil, fmt.Errorf("重命名视频失败: %w", err)
+		}
+	}
+
+	if item.Companions.NFO != "" {
+		dst := filepath.Join(newDir, "movie.nfo")
+		if filepath.Clean(item.Companions.NFO) != filepath.Clean(dst) {
+			if err := moveFileSafe(item.Companions.NFO, dst, true); err == nil {
+				item.Companions.NFO = dst
+			}
+		}
+	}
+	if item.Companions.Poster != "" {
+		dst := filepath.Join(newDir, "poster.jpg")
+		if filepath.Clean(item.Companions.Poster) != filepath.Clean(dst) {
+			if err := moveFileSafe(item.Companions.Poster, dst, true); err == nil {
+				item.Companions.Poster = dst
+			}
+		}
+	}
+	if item.Companions.Fanart != "" {
+		dst := filepath.Join(newDir, "fanart.jpg")
+		if filepath.Clean(item.Companions.Fanart) != filepath.Clean(dst) {
+			if err := moveFileSafe(item.Companions.Fanart, dst, true); err == nil {
+				item.Companions.Fanart = dst
+			}
+		}
+	}
+
+	item.FilePath = newVideoPath
+	item.FileName = filepath.Base(newVideoPath)
+	item.Status = StatusRenamed
+	item.Error = ""
+	if cfg.CleanEmptyDirs {
+		cleanupEmptyDirs(oldDir, item.SourceDir)
+	}
+	e.refreshMoviePreviewsLocked(item, cfg)
+
+	go e.addHistory("movie", "rename", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "success",
+		"第 2 步 [重命名] · 已按模板重命名视频及伴随 NFO/图片: "+rel)
+	return item, nil
+}
+
+// Step 2: Rename TV Show inside source directory (syncs episodes, episode NFO/thumb, tvshow.nfo, posters).
+func (e *Engine) RenameTV(id string) (*TVShowItem, error) {
+	cfg := e.store.Get()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	item, ok := e.tvShows[id]
+	if !ok {
+		return nil, errors.New("未找到该剧集项目")
+	}
+	if item.Meta == nil {
+		return nil, errors.New("请先完成第 1 步「匹配刮削」")
+	}
+
+	oldShowDir := item.ShowDir
+	var newShowRoot string
+
+	for _, ep := range item.Episodes {
+		rel := renderTVRelPath(cfg.TVTemplate, item.Meta, ep)
+		newPath := filepath.Join(item.SourceDir, rel)
+		if newShowRoot == "" {
+			// First segment of rendered template is the show root folder.
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			if len(parts) > 1 {
+				newShowRoot = filepath.Join(item.SourceDir, parts[0])
+			} else {
+				newShowRoot = filepath.Dir(newPath)
+			}
+		}
+		oldEpDir := filepath.Dir(ep.FilePath)
+		if filepath.Clean(ep.FilePath) != filepath.Clean(newPath) {
+			if err := moveFileSafe(ep.FilePath, newPath, true); err != nil {
+				return nil, fmt.Errorf("重命名剧集文件失败: %w", err)
+			}
+		}
+		newBase := strings.TrimSuffix(newPath, filepath.Ext(newPath))
+		if ep.NFOPath != "" {
+			dst := newBase + ".nfo"
+			if filepath.Clean(ep.NFOPath) != filepath.Clean(dst) {
+				if err := moveFileSafe(ep.NFOPath, dst, true); err == nil {
+					ep.NFOPath = dst
+				}
+			}
+		}
+		if ep.ThumbPath != "" {
+			dst := newBase + "-thumb.jpg"
+			if filepath.Clean(ep.ThumbPath) != filepath.Clean(dst) {
+				if err := moveFileSafe(ep.ThumbPath, dst, true); err == nil {
+					ep.ThumbPath = dst
+				}
+			}
+		}
+		ep.FilePath = newPath
+		ep.FileName = filepath.Base(newPath)
+		if cfg.CleanEmptyDirs {
+			cleanupEmptyDirs(oldEpDir, item.SourceDir)
+		}
+	}
+
+	if newShowRoot != "" {
+		if item.Companions.NFO != "" {
+			dst := filepath.Join(newShowRoot, "tvshow.nfo")
+			if filepath.Clean(item.Companions.NFO) != filepath.Clean(dst) {
+				if err := moveFileSafe(item.Companions.NFO, dst, true); err == nil {
+					item.Companions.NFO = dst
+				}
+			}
+		}
+		if item.Companions.Poster != "" {
+			dst := filepath.Join(newShowRoot, "poster.jpg")
+			if filepath.Clean(item.Companions.Poster) != filepath.Clean(dst) {
+				if err := moveFileSafe(item.Companions.Poster, dst, true); err == nil {
+					item.Companions.Poster = dst
+				}
+			}
+		}
+		if item.Companions.Fanart != "" {
+			dst := filepath.Join(newShowRoot, "fanart.jpg")
+			if filepath.Clean(item.Companions.Fanart) != filepath.Clean(dst) {
+				if err := moveFileSafe(item.Companions.Fanart, dst, true); err == nil {
+					item.Companions.Fanart = dst
+				}
+			}
+		}
+		for sNum, sp := range item.SeasonPosters {
+			dst := filepath.Join(newShowRoot, fmt.Sprintf("season%02d-poster.jpg", sNum))
+			if filepath.Clean(sp) != filepath.Clean(dst) {
+				if err := moveFileSafe(sp, dst, true); err == nil {
+					item.SeasonPosters[sNum] = dst
+				}
+			}
+		}
+		item.ShowDir = newShowRoot
+		item.DirName = filepath.Base(newShowRoot)
+	}
+
+	if cfg.CleanEmptyDirs {
+		cleanupEmptyDirs(oldShowDir, item.SourceDir)
+	}
+	item.Status = StatusRenamed
+	item.Error = ""
+	e.refreshTVPreviewsLocked(item, cfg)
+
+	go e.addHistory("tv", "rename", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "success",
+		fmt.Sprintf("第 2 步 [重命名] · 已按模板重命名 %d 集视频及伴随 NFO/剧照", len(item.Episodes)))
+	return item, nil
+}
+
+// Step 3: Move Movie to Target Media Directory (respects conflict skip & cleans empty dirs).
+func (e *Engine) MoveMovie(id string) (*MovieItem, error) {
+	cfg := e.store.Get()
+	if strings.TrimSpace(cfg.MovieTargetDir) == "" {
+		return nil, errors.New("请先在设置中配置「电影目标媒体库目录」")
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	item, ok := e.movies[id]
+	if !ok {
+		return nil, errors.New("未找到该电影项目")
+	}
+	if item.Meta == nil {
+		return nil, errors.New("请先完成第 1 步「匹配刮削」")
+	}
+
+	rel := renderMovieRelPath(cfg.MovieTemplate, item.Meta, item.Ext)
+	targetVideoPath := filepath.Join(cfg.MovieTargetDir, rel)
+	targetDir := filepath.Dir(targetVideoPath)
+	oldDir := filepath.Dir(item.FilePath)
+
+	overwrite := cfg.ConflictPolicy == "overwrite"
+	if fileExists(targetVideoPath) && !overwrite {
+		item.Status = StatusSkipped
+		item.Conflict = true
+		item.Error = "目标目录已存在同名文件，已安全跳过"
+		go e.addHistory("movie", "move", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "skipped",
+			"第 3 步 [移动入库] · 目标文件已存在，已跳过: "+targetVideoPath)
+		return item, nil
+	}
+
+	if err := moveFileSafe(item.FilePath, targetVideoPath, overwrite); err != nil {
+		return nil, fmt.Errorf("移动视频失败: %w", err)
+	}
+	if item.Companions.NFO != "" && fileExists(item.Companions.NFO) {
+		_ = moveFileSafe(item.Companions.NFO, filepath.Join(targetDir, "movie.nfo"), true)
+	}
+	if item.Companions.Poster != "" && fileExists(item.Companions.Poster) {
+		_ = moveFileSafe(item.Companions.Poster, filepath.Join(targetDir, "poster.jpg"), true)
+	}
+	if item.Companions.Fanart != "" && fileExists(item.Companions.Fanart) {
+		_ = moveFileSafe(item.Companions.Fanart, filepath.Join(targetDir, "fanart.jpg"), true)
+	}
+
+	cleanedCount := 0
+	if cfg.CleanEmptyDirs {
+		cleanedCount = cleanupEmptyDirs(oldDir, item.SourceDir)
+	}
+
+	item.FilePath = targetVideoPath
+	item.FileName = filepath.Base(targetVideoPath)
+	item.Status = StatusMoved
+	item.Conflict = false
+	item.Error = ""
+
+	detail := fmt.Sprintf("第 3 步 [移动入库] · 已移动至 %s", targetVideoPath)
+	if cleanedCount > 0 {
+		detail += fmt.Sprintf(" · 清理 %d 个空目录", cleanedCount)
+	}
+	go e.addHistory("movie", "move", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "success", detail)
+	return item, nil
+}
+
+// Step 3: Move TV Show to Target Media Directory.
+func (e *Engine) MoveTV(id string) (*TVShowItem, error) {
+	cfg := e.store.Get()
+	if strings.TrimSpace(cfg.TVTargetDir) == "" {
+		return nil, errors.New("请先在设置中配置「剧集目标媒体库目录」")
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	item, ok := e.tvShows[id]
+	if !ok {
+		return nil, errors.New("未找到该剧集项目")
+	}
+	if item.Meta == nil {
+		return nil, errors.New("请先完成第 1 步「匹配刮削」")
+	}
+
+	overwrite := cfg.ConflictPolicy == "overwrite"
+	oldShowDir := item.ShowDir
+	var targetShowRoot string
+	movedCount := 0
+	skippedCount := 0
+
+	for _, ep := range item.Episodes {
+		rel := renderTVRelPath(cfg.TVTemplate, item.Meta, ep)
+		targetPath := filepath.Join(cfg.TVTargetDir, rel)
+		if targetShowRoot == "" {
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			if len(parts) > 1 {
+				targetShowRoot = filepath.Join(cfg.TVTargetDir, parts[0])
+			} else {
+				targetShowRoot = filepath.Dir(targetPath)
+			}
+		}
+
+		if fileExists(targetPath) && !overwrite {
+			ep.Conflict = true
+			skippedCount++
+			continue
+		}
+
+		oldEpDir := filepath.Dir(ep.FilePath)
+		if err := moveFileSafe(ep.FilePath, targetPath, overwrite); err != nil {
+			return nil, fmt.Errorf("移动剧集文件失败: %w", err)
+		}
+		targetBase := strings.TrimSuffix(targetPath, filepath.Ext(targetPath))
+		if ep.NFOPath != "" && fileExists(ep.NFOPath) {
+			_ = moveFileSafe(ep.NFOPath, targetBase+".nfo", true)
+			ep.NFOPath = targetBase + ".nfo"
+		}
+		if ep.ThumbPath != "" && fileExists(ep.ThumbPath) {
+			_ = moveFileSafe(ep.ThumbPath, targetBase+"-thumb.jpg", true)
+			ep.ThumbPath = targetBase + "-thumb.jpg"
+		}
+		ep.FilePath = targetPath
+		ep.FileName = filepath.Base(targetPath)
+		ep.Conflict = false
+		movedCount++
+		if cfg.CleanEmptyDirs {
+			cleanupEmptyDirs(oldEpDir, item.SourceDir)
+		}
+	}
+
+	if targetShowRoot != "" && movedCount > 0 {
+		if item.Companions.NFO != "" && fileExists(item.Companions.NFO) {
+			_ = moveFileSafe(item.Companions.NFO, filepath.Join(targetShowRoot, "tvshow.nfo"), true)
+		}
+		if item.Companions.Poster != "" && fileExists(item.Companions.Poster) {
+			_ = moveFileSafe(item.Companions.Poster, filepath.Join(targetShowRoot, "poster.jpg"), true)
+		}
+		if item.Companions.Fanart != "" && fileExists(item.Companions.Fanart) {
+			_ = moveFileSafe(item.Companions.Fanart, filepath.Join(targetShowRoot, "fanart.jpg"), true)
+		}
+		for sNum, sp := range item.SeasonPosters {
+			if fileExists(sp) {
+				_ = moveFileSafe(sp, filepath.Join(targetShowRoot, fmt.Sprintf("season%02d-poster.jpg", sNum)), true)
+			}
+		}
+	}
+
+	cleanedCount := 0
+	if cfg.CleanEmptyDirs {
+		cleanedCount = cleanupEmptyDirs(oldShowDir, item.SourceDir)
+	}
+
+	if movedCount == 0 && skippedCount > 0 {
+		item.Status = StatusSkipped
+		item.Conflict = true
+		item.Error = fmt.Sprintf("全部 %d 集目标文件均已存在，已安全跳过", skippedCount)
+		go e.addHistory("tv", "move", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "skipped",
+			"第 3 步 [移动入库] · "+item.Error)
+		return item, nil
+	}
+
+	item.Status = StatusMoved
+	item.Conflict = skippedCount > 0
+	detail := fmt.Sprintf("第 3 步 [移动入库] · 成功移动 %d 集", movedCount)
+	if skippedCount > 0 {
+		detail += fmt.Sprintf("，跳过 %d 个冲突文件", skippedCount)
+	}
+	if cleanedCount > 0 {
+		detail += fmt.Sprintf(" · 清理 %d 个空目录", cleanedCount)
+	}
+	go e.addHistory("tv", "move", fmt.Sprintf("%s (%d)", item.Meta.Title, item.Meta.Year), "success", detail)
+	return item, nil
+}
+
+func (e *Engine) setMovieError(id string, msg string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if item, ok := e.movies[id]; ok {
+		item.Error = msg
+	}
+}
+
+func (e *Engine) setTVError(id string, msg string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if item, ok := e.tvShows[id]; ok {
+		item.Error = msg
+	}
+}
+
+func (e *Engine) refreshMoviePreviewsLocked(m *MovieItem, cfg config.Config) {
+	if m.Meta == nil {
+		m.RenamePreview = ""
+		m.MovePreview = ""
+		m.Conflict = false
+		return
+	}
+	rel := renderMovieRelPath(cfg.MovieTemplate, m.Meta, m.Ext)
+	m.RenamePreview = filepath.Join(m.SourceDir, rel)
+	if cfg.MovieTargetDir != "" {
+		m.MovePreview = filepath.Join(cfg.MovieTargetDir, rel)
+		if m.Status != StatusMoved {
+			m.Conflict = fileExists(m.MovePreview)
+		}
+	} else {
+		m.MovePreview = rel
+	}
+}
+
+func (e *Engine) refreshTVPreviewsLocked(tv *TVShowItem, cfg config.Config) {
+	if tv.Meta == nil {
+		tv.Conflict = false
+		return
+	}
+	anyConflict := false
+	for _, ep := range tv.Episodes {
+		rel := renderTVRelPath(cfg.TVTemplate, tv.Meta, ep)
+		ep.RenamePreview = filepath.Join(tv.SourceDir, rel)
+		if cfg.TVTargetDir != "" {
+			ep.MovePreview = filepath.Join(cfg.TVTargetDir, rel)
+			if tv.Status != StatusMoved {
+				ep.Conflict = fileExists(ep.MovePreview)
+				if ep.Conflict {
+					anyConflict = true
+				}
+			}
+		} else {
+			ep.MovePreview = rel
+		}
+	}
+	tv.Conflict = anyConflict
+}
+
+func renderMovieRelPath(tpl string, meta *tmdb.MovieDetail, ext string) string {
+	return template.Render(tpl, template.Vars{
+		Title:         meta.Title,
+		OriginalTitle: meta.OriginalTitle,
+		Year:          meta.Year,
+		TMDBID:        meta.ID,
+		Ext:           ext,
+	})
+}
+
+func renderTVRelPath(tpl string, meta *tmdb.TVDetail, ep *TVEpisodeItem) string {
+	epTitle := ""
+	if ep.Meta != nil {
+		epTitle = ep.Meta.Name
+	}
+	return template.Render(tpl, template.Vars{
+		Title:         meta.Title,
+		OriginalTitle: meta.OriginalTitle,
+		Year:          meta.Year,
+		TMDBID:        meta.ID,
+		Season:        ep.Season,
+		Episode:       ep.Episode,
+		EpisodeTitle:  epTitle,
+		Ext:           ep.Ext,
+	})
+}
+
+func fileExists(p string) bool {
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// moveFileSafe moves src to dst, falling back to copy+remove across drives/mount points.
+func moveFileSafe(src, dst string, overwrite bool) error {
+	if filepath.Clean(src) == filepath.Clean(dst) {
+		return nil
+	}
+	if fileExists(dst) && !overwrite {
+		return fmt.Errorf("目标文件已存在: %s", dst)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if overwrite && fileExists(dst) {
+		_ = os.Remove(dst)
+	}
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+
+	// Cross-device fallback: copy to temp then rename, then remove src.
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	tmpDst := dst + ".neatmedia.tmp"
+	out, err := os.Create(tmpDst)
+	if err != nil {
+		in.Close()
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeOutErr := out.Close()
+	in.Close()
+	if copyErr != nil || closeOutErr != nil {
+		_ = os.Remove(tmpDst)
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeOutErr
+	}
+	if err := os.Rename(tmpDst, dst); err != nil {
+		_ = os.Remove(tmpDst)
+		return err
+	}
+	return os.Remove(src)
+}
+
+// cleanupEmptyDirs removes dir and its empty parent directories up to (but never including) stopRoot.
+func cleanupEmptyDirs(dir string, stopRoot string) int {
+	stopClean := filepath.Clean(stopRoot)
+	cur := filepath.Clean(dir)
+	removed := 0
+	for cur != "" && cur != stopClean && strings.HasPrefix(strings.ToLower(cur), strings.ToLower(stopClean)) {
+		entries, err := os.ReadDir(cur)
+		if err != nil || len(entries) > 0 {
+			break
+		}
+		if err := os.Remove(cur); err != nil {
+			break
+		}
+		removed++
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return removed
+}

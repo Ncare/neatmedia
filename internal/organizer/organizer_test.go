@@ -1,0 +1,106 @@
+package organizer
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"neatmedia/internal/config"
+	"neatmedia/internal/tmdb"
+)
+
+func TestMovieRenameMoveConflictAndCleanup(t *testing.T) {
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "src_movies")
+	dstDir := filepath.Join(root, "dst_movies")
+	cfgPath := filepath.Join(root, "config.json")
+
+	movieFolder := filepath.Join(srcDir, "Interstellar.2014.2160p")
+	if err := os.MkdirAll(movieFolder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	videoFile := filepath.Join(movieFolder, "Interstellar.2014.2160p.mkv")
+	if err := os.WriteFile(videoFile, []byte("fake video data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nfoFile := filepath.Join(movieFolder, "movie.nfo")
+	posterFile := filepath.Join(movieFolder, "poster.jpg")
+	_ = os.WriteFile(nfoFile, []byte("<movie/>"), 0o644)
+	_ = os.WriteFile(posterFile, []byte("jpg"), 0o644)
+
+	store, err := config.NewStore(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.MovieSourceDir = srcDir
+	cfg.MovieTargetDir = dstDir
+	cfg.CleanEmptyDirs = true
+	cfg.ConflictPolicy = "skip"
+	if err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	eng := NewEngine(store)
+	items, err := eng.ScanMovies(srcDir)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("ScanMovies: len=%d err=%v", len(items), err)
+	}
+
+	// Simulate Step 1 completed metadata + companions.
+	item := items[0]
+	item.Meta = &tmdb.MovieDetail{
+		ID:            157336,
+		Title:         "星际穿越",
+		OriginalTitle: "Interstellar",
+		Year:          2014,
+	}
+	item.Companions = CompanionFiles{NFO: nfoFile, Poster: posterFile}
+	item.Status = StatusScraped
+
+	// Step 2: Rename in source dir.
+	renamed, err := eng.RenameMovie(item.ID)
+	if err != nil {
+		t.Fatalf("RenameMovie: %v", err)
+	}
+	wantRenamed := filepath.Join(srcDir, "星际穿越 (2014)", "星际穿越 (2014).mkv")
+	if renamed.FilePath != wantRenamed {
+		t.Fatalf("renamed path = %q, want %q", renamed.FilePath, wantRenamed)
+	}
+	if !fileExists(filepath.Join(srcDir, "星际穿越 (2014)", "movie.nfo")) {
+		t.Fatalf("companion movie.nfo was not moved with video")
+	}
+
+	// Step 3: Move to target dir & verify empty source folder cleanup.
+	moved, err := eng.MoveMovie(item.ID)
+	if err != nil {
+		t.Fatalf("MoveMovie: %v", err)
+	}
+	wantTarget := filepath.Join(dstDir, "星际穿越 (2014)", "星际穿越 (2014).mkv")
+	if moved.Status != StatusMoved || !fileExists(wantTarget) {
+		t.Fatalf("expected moved file at %q, status=%s", wantTarget, moved.Status)
+	}
+	if !fileExists(filepath.Join(dstDir, "星际穿越 (2014)", "poster.jpg")) {
+		t.Fatalf("expected poster.jpg in target dir")
+	}
+	if fileExists(filepath.Join(srcDir, "星际穿越 (2014)")) {
+		t.Fatalf("expected empty source folder to be cleaned up")
+	}
+	if !fileExists(srcDir) {
+		t.Fatalf("source root dir must never be deleted")
+	}
+
+	// Test conflict skip behavior.
+	dupFile := filepath.Join(srcDir, "Interstellar.2014.mkv")
+	_ = os.WriteFile(dupFile, []byte("duplicate"), 0o644)
+	items2, _ := eng.ScanMovies(srcDir)
+	items2[0].Meta = item.Meta
+	items2[0].Status = StatusScraped
+	skipped, err := eng.MoveMovie(items2[0].ID)
+	if err != nil {
+		t.Fatalf("MoveMovie conflict: %v", err)
+	}
+	if skipped.Status != StatusSkipped {
+		t.Fatalf("expected conflict status skipped, got %s", skipped.Status)
+	}
+}

@@ -1,0 +1,18 @@
+services:
+  neatmedia:
+    image: ghcr.io/ncare/neatmedia:latest
+    container_name: neatmedia
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      - TZ=Asia/Shanghai
+      - NEATMEDIA_CONFIG_DIR=/config
+    volumes:
+      - ./config:/config
+      # 电影源目录与目标媒体目录（请按你的 NAS 实际路径修改左侧）
+      - /volume1/downloads/movies:/downloads/movies
+      - /volume1/media/movies:/media/movies
+      # 剧集源目录与目标媒体目录
+      - /volume1/downloads/tv:/downloads/tv
+      - /volume1/media/tv:/media/tv

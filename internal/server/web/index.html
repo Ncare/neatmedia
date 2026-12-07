@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeatMedia — 轻量媒体刮削与整理工作台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body data-theme="cinema">
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div>
+        <div class="brand">
+          <div class="brand-icon">
+            <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/>
+            </svg>
+          </div>
+          <div style="min-width:0">
+            <div class="brand-title">NeatMedia</div>
+            <div id="platform-badge" class="brand-sub">正在初始化...</div>
+          </div>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-label">媒体整理工作台</div>
+          <button id="nav-movies" class="nav-btn active" onclick="switchTab('movies')">
+            <span class="nav-btn-left">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/></svg>
+              电影整理
+            </span>
+            <span id="badge-movies" class="pill-count">0</span>
+          </button>
+
+          <button id="nav-tv" class="nav-btn" onclick="switchTab('tv')">
+            <span class="nav-btn-left">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+              剧集整理
+            </span>
+            <span id="badge-tv" class="pill-count">0</span>
+          </button>
+
+          <div class="nav-label" style="margin-top:12px">系统</div>
+          <button id="nav-history" class="nav-btn" onclick="switchTab('history')">
+            <span class="nav-btn-left">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+              执行记录
+            </span>
+            <span id="badge-history" class="pill-count">0</span>
+          </button>
+
+          <button id="nav-settings" class="nav-btn" onclick="switchTab('settings')">
+            <span class="nav-btn-left">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+              设置与模板
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="theme-switcher">
+          <button id="th-cinema" class="theme-btn active" onclick="setTheme('cinema', true)">暗夜</button>
+          <button id="th-light" class="theme-btn" onclick="setTheme('light', true)">浅色</button>
+          <button id="th-slate" class="theme-btn" onclick="setTheme('slate', true)">石板</button>
+        </div>
+
+        <button class="status-card" onclick="switchTab('settings')">
+          <div class="status-row">
+            <span><span id="tmdb-dot" class="status-dot"></span><span id="tmdb-status-text">未配置 API Key</span></span>
+            <span id="tmdb-latency" class="mono" style="font-size:11px; color:var(--text-muted)"></span>
+          </div>
+          <div id="proxy-summary" class="mono" style="font-size:11px; color:var(--text-muted); margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">直连模式</div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-area">
+      <!-- ==================== WORKBENCH VIEW (MOVIES / TV) ==================== -->
+      <section id="view-workbench" class="view">
+        <header class="toolbar">
+          <div class="dir-bar">
+            <div class="dir-pill">
+              <span id="wb-dir-label" style="color:var(--accent-text); font-weight:600; flex-shrink:0">电影源</span>
+              <span id="wb-source-path" class="dir-path">未选择源目录</span>
+              <button class="btn btn-sm" onclick="pickSourceDir()">选择</button>
+            </div>
+            <button id="btn-scan" class="btn" onclick="scanCurrent()">扫描目录</button>
+          </div>
+
+          <div class="stepper">
+            <button id="btn-step-scrape" class="btn btn-soft" onclick="runStep('scrape')">
+              <span class="step-num">1</span> 匹配刮削
+            </button>
+            <span class="step-arrow">›</span>
+            <button id="btn-step-rename" class="btn" onclick="runStep('rename')">
+              <span class="step-num">2</span> 重命名
+            </button>
+            <span class="step-arrow">›</span>
+            <button id="btn-step-move" class="btn btn-primary" onclick="runStep('move')">
+              <span class="step-num">3</span> 移动入库
+            </button>
+          </div>
+        </header>
+
+        <div id="progress-wrap" class="progress-bar-wrap hidden">
+          <div style="display:flex; justify-content:space-between">
+            <span id="progress-label">正在处理...</span>
+            <span id="progress-pct" class="mono">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="wb-split">
+          <!-- Left List -->
+          <div class="master-col">
+            <div class="master-controls">
+              <input id="search-input" class="input" type="text" placeholder="搜索片名或文件名..." oninput="renderList()" />
+              <div class="filter-row">
+                <div id="filter-pills" class="filter-pills"></div>
+                <span id="list-count" class="mono" style="font-size:11px; color:var(--text-muted)">0 项</span>
+              </div>
+            </div>
+            <div class="master-select-row">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer">
+                <input id="select-all-cb" type="checkbox" onchange="toggleSelectAll(this.checked)" />
+                <span>全选当前列表</span>
+              </label>
+              <span id="selected-count">已选 0 项</span>
+            </div>
+            <div id="items-list" class="items-list"></div>
+          </div>
+
+          <!-- Right Detail -->
+          <div id="detail-col" class="detail-col"></div>
+        </div>
+      </section>
+
+      <!-- ==================== HISTORY VIEW ==================== -->
+      <section id="view-history" class="view hidden">
+        <div class="scroll-page">
+          <div class="settings-wrap">
+            <div style="display:flex; justify-content:space-between; align-items:center">
+              <div>
+                <h2 style="font-size:18px; font-weight:700">执行记录</h2>
+                <p style="font-size:12px; color:var(--text-sub); margin-top:2px">记录每一步刮削、重命名、移动入库、冲突跳过及空目录清理结果</p>
+              </div>
+              <button class="btn" onclick="clearHistory()">清空记录</button>
+            </div>
+            <div id="history-list" style="display:flex; flex-direction:column; gap:10px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SETTINGS VIEW ==================== -->
+      <section id="view-settings" class="view hidden">
+        <div class="scroll-page">
+          <div class="settings-wrap">
+            <div style="display:flex; justify-content:space-between; align-items:center">
+              <div>
+                <h2 style="font-size:18px; font-weight:700">设置与命名模板</h2>
+                <p style="font-size:12px; color:var(--text-sub); margin-top:2px">电影与剧集独立配置源目录、目标媒体目录和自定义命名模板</p>
+              </div>
+              <button class="btn btn-primary" onclick="saveSettings()">保存配置</button>
+            </div>
+
+            <!-- Movies Config -->
+            <div class="card">
+              <div class="section-head">
+                <span class="section-title">电影目录与命名模板</span>
+                <button class="btn btn-sm" onclick="resetMovieTemplate()">恢复默认</button>
+              </div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label>电影源目录（待整理）</label>
+                  <div class="input-row">
+                    <input id="cfg-movie-src" class="input mono" type="text" placeholder="例如 D:\Downloads\Movies 或 /downloads/movies" />
+                    <button class="btn" onclick="pickDirForInput('cfg-movie-src', '选择电影源目录')">浏览</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>电影目标媒体库目录</label>
+                  <div class="input-row">
+                    <input id="cfg-movie-dir" class="input mono" type="text" placeholder="例如 E:\Media\Movies 或 /media/movies" oninput="updateTemplatePreviews()" />
+                    <button class="btn" onclick="pickDirForInput('cfg-movie-dir', '选择电影目标目录')">浏览</button>
+                  </div>
+                </div>
+              </div>
+              <div class="field" style="margin-top:12px">
+                <label>电影路径模板</label>
+                <input id="cfg-movie-tpl" class="input mono" type="text" oninput="updateTemplatePreviews()" />
+                <div class="var-chips">
+                  <span style="font-size:11px; color:var(--text-muted)">点击插入:</span>
+                  <button class="chip" onclick="insertToken('cfg-movie-tpl','{title}')">{title}</button>
+                  <button class="chip" onclick="insertToken('cfg-movie-tpl','{original_title}')">{original_title}</button>
+                  <button class="chip" onclick="insertToken('cfg-movie-tpl','{year}')">{year}</button>
+                  <button class="chip" onclick="insertToken('cfg-movie-tpl','{tmdb_id}')">{tmdb_id}</button>
+                  <button class="chip" onclick="insertToken('cfg-movie-tpl','{ext}')">{ext}</button>
+                </div>
+                <div class="preview-strip">
+                  <span style="color:var(--text-muted)">实时预览：</span>
+                  <span id="preview-movie-tpl" class="mono" style="color:var(--accent-text)"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- TV Config -->
+            <div class="card">
+              <div class="section-head">
+                <span class="section-title">剧集目录与命名模板</span>
+                <button class="btn btn-sm" onclick="resetTVTemplate()">恢复默认</button>
+              </div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label>剧集源目录（待整理）</label>
+                  <div class="input-row">
+                    <input id="cfg-tv-src" class="input mono" type="text" placeholder="例如 D:\Downloads\TV 或 /downloads/tv" />
+                    <button class="btn" onclick="pickDirForInput('cfg-tv-src', '选择剧集源目录')">浏览</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>剧集目标媒体库目录</label>
+                  <div class="input-row">
+                    <input id="cfg-tv-dir" class="input mono" type="text" placeholder="例如 E:\Media\TV 或 /media/tv" oninput="updateTemplatePreviews()" />
+                    <button class="btn" onclick="pickDirForInput('cfg-tv-dir', '选择剧集目标目录')">浏览</button>
+                  </div>
+                </div>
+              </div>
+              <div class="field" style="margin-top:12px">
+                <label>剧集路径模板</label>
+                <input id="cfg-tv-tpl" class="input mono" type="text" oninput="updateTemplatePreviews()" />
+                <div class="var-chips">
+                  <span style="font-size:11px; color:var(--text-muted)">点击插入:</span>
+                  <button class="chip" onclick="insertToken('cfg-tv-tpl','{title}')">{title}</button>
+                  <button class="chip" onclick="insertToken('cfg-tv-tpl','{year}')">{year}</button>
+                  <button class="chip" onclick="insertToken('cfg-tv-tpl','{season:02d}')">{season:02d}</button>
+                  <button class="chip" onclick="insertToken('cfg-tv-tpl','{episode:02d}')">{episode:02d}</button>
+                  <button class="chip" onclick="insertToken('cfg-tv-tpl','{episode_title}')">{episode_title}</button>
+                  <button class="chip" onclick="insertToken('cfg-tv-tpl','{ext}')">{ext}</button>
+                </div>
+                <div class="preview-strip">
+                  <span style="color:var(--text-muted)">实时预览：</span>
+                  <span id="preview-tv-tpl" class="mono" style="color:var(--accent-text)"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- TMDB & Proxy -->
+            <div class="card">
+              <div class="section-head">
+                <span class="section-title">TMDB 数据源与网络代理</span>
+              </div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label>TMDB API Key (v3)</label>
+                  <input id="cfg-tmdb-key" class="input mono" type="password" placeholder="填写你的 TMDB API Key" />
+                </div>
+                <div class="field">
+                  <label>刮削语言偏好</label>
+                  <select id="cfg-lang" class="select">
+                    <option value="zh-CN">简体中文优先（缺失时回退英文）</option>
+                    <option value="zh-TW">繁体中文优先（缺失时回退英文）</option>
+                    <option value="en-US">仅英文 (en-US)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>代理模式</label>
+                  <select id="cfg-proxy-type" class="select">
+                    <option value="none">不使用代理（直连）</option>
+                    <option value="http">HTTP 代理</option>
+                    <option value="socks5">SOCKS5 代理</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>代理地址</label>
+                  <div class="input-row">
+                    <input id="cfg-proxy-url" class="input mono" type="text" placeholder="例如 http://127.0.0.1:7890" />
+                    <button id="btn-test-proxy" class="btn" onclick="testProxy()">测试连接</button>
+                  </div>
+                </div>
+              </div>
+              <div id="proxy-test-msg" class="hidden" style="margin-top:10px; font-size:12px; padding:8px 12px; border-radius:8px"></div>
+            </div>
+
+            <!-- NFO & Behavior -->
+            <div class="card">
+              <div class="section-head">
+                <span class="section-title">NFO、图片与整理行为</span>
+              </div>
+              <div class="check-grid" style="margin-bottom:14px">
+                <label class="check-card"><input id="cfg-nfo" type="checkbox" /> 生成 .nfo 文件</label>
+                <label class="check-card"><input id="cfg-poster" type="checkbox" /> 下载海报 poster</label>
+                <label class="check-card"><input id="cfg-fanart" type="checkbox" /> 背景图 fanart</label>
+                <label class="check-card"><input id="cfg-season-poster" type="checkbox" /> 剧集季海报</label>
+                <label class="check-card"><input id="cfg-ep-thumb" type="checkbox" /> 单集剧照 thumb</label>
+                <label class="check-card"><input id="cfg-clean-empty" type="checkbox" /> 清理遗留空目录</label>
+              </div>
+              <div class="field" style="max-width:300px">
+                <label>目标存在同名文件时的处理策略</label>
+                <select id="cfg-conflict" class="select">
+                  <option value="skip">默认跳过并提示（安全）</option>
+                  <option value="overwrite">覆盖目标文件</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Manual TMDB Match Modal -->
+  <div id="modal-match" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div id="match-modal-title" style="font-size:14px; font-weight:600">手动搜索 TMDB 匹配</div>
+          <div id="match-modal-sub" class="mono" style="font-size:11px; color:var(--text-muted)"></div>
+        </div>
+        <button class="btn btn-sm" onclick="closeModal('modal-match')">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="input-row">
+          <input id="match-search-input" class="input" type="text" placeholder="输入片名或直接输入 TMDB ID..." onkeydown="if(event.key==='Enter') runManualSearch()" />
+          <button class="btn btn-primary" onclick="runManualSearch()">搜索</button>
+        </div>
+        <div id="match-results" style="display:flex; flex-direction:column; gap:8px; margin-top:4px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Artwork Picker Modal -->
+  <div id="modal-artwork" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <div style="font-size:14px; font-weight:600">更换海报 / 背景图</div>
+        <button class="btn btn-sm" onclick="closeModal('modal-artwork')">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex; gap:8px; margin-bottom:4px">
+          <button id="art-tab-poster" class="btn btn-soft" onclick="switchArtworkTab('poster')">海报 (Poster)</button>
+          <button id="art-tab-backdrop" class="btn" onclick="switchArtworkTab('backdrop')">背景图 (Fanart)</button>
+        </div>
+        <div id="artwork-grid" class="artwork-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Built-in Directory Browser Modal (for NAS / Docker Web mode) -->
+  <div id="modal-dir" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div id="dir-modal-title" style="font-size:14px; font-weight:600">选择目录</div>
+          <div id="dir-modal-current" class="mono" style="font-size:11px; color:var(--text-muted)"></div>
+        </div>
+        <button class="btn btn-sm" onclick="closeModal('modal-dir')">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="input-row">
+          <button class="btn" onclick="browseDirUp()">上一级</button>
+          <input id="dir-modal-input" class="input mono" type="text" placeholder="输入路径后回车..." onkeydown="if(event.key==='Enter') browseDir(this.value)" />
+          <button class="btn btn-primary" onclick="confirmDirModal()">确定选用</button>
+        </div>
+        <div id="dir-modal-list" style="display:flex; flex-direction:column; gap:4px; margin-top:4px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
