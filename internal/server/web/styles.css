@@ -809,9 +809,8 @@ html, body {
 
 .cast-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  overflow-x: auto;
-  padding-bottom: 4px;
 }
 
 .cast-card {
