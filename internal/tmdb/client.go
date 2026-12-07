@@ -405,6 +405,14 @@ func (c *Client) GetMovieDetails(ctx context.Context, id int) (*MovieDetail, err
 				Job  string `json:"job"`
 			} `json:"crew"`
 		} `json:"credits"`
+		AggregateCredits struct {
+			Crew []struct {
+				Name string `json:"name"`
+				Jobs []struct {
+					Job string `json:"job"`
+				} `json:"jobs"`
+			} `json:"crew"`
+		} `json:"aggregate_credits"`
 		Images struct {
 			Posters   []rawImage `json:"posters"`
 			Backdrops []rawImage `json:"backdrops"`
@@ -510,7 +518,7 @@ func (c *Client) GetMovieDetails(ctx context.Context, id int) (*MovieDetail, err
 func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 	params := url.Values{}
 	params.Set("language", c.cfg.Language)
-	params.Set("append_to_response", "credits,images,external_ids")
+	params.Set("append_to_response", "credits,aggregate_credits,images,external_ids")
 	params.Set("include_image_language", c.cfg.Language+",zh,en,null")
 
 	var raw struct {
@@ -563,6 +571,14 @@ func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 				Job  string `json:"job"`
 			} `json:"crew"`
 		} `json:"credits"`
+		AggregateCredits struct {
+			Crew []struct {
+				Name string `json:"name"`
+				Jobs []struct {
+					Job string `json:"job"`
+				} `json:"jobs"`
+			} `json:"crew"`
+		} `json:"aggregate_credits"`
 		Images struct {
 			Posters   []rawImage `json:"posters"`
 			Backdrops []rawImage `json:"backdrops"`
@@ -627,6 +643,19 @@ func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 			switch cr.Job {
 			case "Director", "Creator", "Executive Producer", "Series Director", "Writer":
 				detail.Creators = appendUnique(detail.Creators, cr.Name)
+			}
+			if len(detail.Creators) >= 3 {
+				break
+			}
+		}
+	}
+	if len(detail.Creators) == 0 {
+		for _, cr := range raw.AggregateCredits.Crew {
+			for _, j := range cr.Jobs {
+				switch j.Job {
+				case "Director", "Creator", "Series Director", "Executive Producer", "Writer":
+					detail.Creators = appendUnique(detail.Creators, cr.Name)
+				}
 			}
 			if len(detail.Creators) >= 3 {
 				break
