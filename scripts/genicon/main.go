@@ -30,14 +30,20 @@ func loadAndCropSquircle(srcPath string) *image.NRGBA {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 
-	// Detect the bright silver rim bounding box of the squircle tile.
+	// Sample top-left corner as backdrop color so both light and dark studio backgrounds work cleanly.
+	bgR, bgG, bgB, _ := src.At(b.Min.X+4, b.Min.Y+4).RGBA()
+	bgR8, bgG8, bgB8 := int(bgR>>8), int(bgG>>8), int(bgB>>8)
+
 	minX, minY := w, h
 	maxX, maxY := 0, 0
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			r, g, bl, _ := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			lum := (r>>8)*299 + (g>>8)*587 + (bl>>8)*114
-			if lum > 42000 { // brighter than the flat dark backdrop (~16-20)
+			dr := int(r>>8) - bgR8
+			dg := int(g>>8) - bgG8
+			db := int(bl>>8) - bgB8
+			distSq := dr*dr + dg*dg + db*db
+			if distSq > 3200 { // ignore soft outer drop-shadow and snap directly to tile rim
 				if x < minX {
 					minX = x
 				}
@@ -54,11 +60,11 @@ func loadAndCropSquircle(srcPath string) *image.NRGBA {
 		}
 	}
 
-	// Make a square crop centered on the detected tile with 4% breathing room.
+	// Make a square crop centered on the detected tile.
 	cx := (minX + maxX) / 2
 	cy := (minY + maxY) / 2
 	span := max(maxX-minX, maxY-minY)
-	half := int(float64(span) * 0.52)
+	half := int(float64(span) * 0.502)
 
 	cropRect := image.Rect(cx-half, cy-half, cx+half, cy+half)
 	outSize := 512
