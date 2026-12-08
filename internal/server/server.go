@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"neatmedia/internal/config"
+	"neatmedia/internal/douban"
 	"neatmedia/internal/organizer"
 	"neatmedia/internal/server/web"
 	"neatmedia/internal/tmdb"
@@ -57,10 +58,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/tmdb/image", s.handleTMDBImage)
 	s.mux.HandleFunc("/api/tmdb/search", s.handleTMDBSearch)
 	s.mux.HandleFunc("/api/tmdb/artwork", s.handleTMDBArtwork)
+	s.mux.HandleFunc("/api/douban/search", s.handleDoubanSearch)
+	s.mux.HandleFunc("/api/douban/image", s.handleDoubanImage)
 
 	s.mux.HandleFunc("/api/movies", s.handleMoviesList)
 	s.mux.HandleFunc("/api/movies/scan", s.handleMoviesScan)
 	s.mux.HandleFunc("/api/movies/scrape", s.handleMoviesScrape)
+	s.mux.HandleFunc("/api/movies/scrape-douban", s.handleMoviesScrapeDouban)
 	s.mux.HandleFunc("/api/movies/rename", s.handleMoviesRename)
 	s.mux.HandleFunc("/api/movies/move", s.handleMoviesMove)
 	s.mux.HandleFunc("/api/movies/meta", s.handleMoviesMeta)
@@ -68,6 +72,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/tv", s.handleTVList)
 	s.mux.HandleFunc("/api/tv/scan", s.handleTVScan)
 	s.mux.HandleFunc("/api/tv/scrape", s.handleTVScrape)
+	s.mux.HandleFunc("/api/tv/scrape-douban", s.handleTVScrapeDouban)
 	s.mux.HandleFunc("/api/tv/rename", s.handleTVRename)
 	s.mux.HandleFunc("/api/tv/move", s.handleTVMove)
 	s.mux.HandleFunc("/api/tv/meta", s.handleTVMeta)
@@ -389,6 +394,86 @@ func (s *Server) handleTMDBArtwork(w http.ResponseWriter, r *http.Request) {
 		"posters":   posters,
 		"backdrops": backdrops,
 	})
+}
+
+func (s *Server) handleDoubanSearch(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	client, err := douban.NewClient(s.opts.Store.Get())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	results, err := client.Search(ctx, query)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (s *Server) handleDoubanImage(w http.ResponseWriter, r *http.Request) {
+	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	if rawURL == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	client, err := douban.NewClient(s.opts.Store.Get())
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	data, ct, err := client.FetchImage(ctx, rawURL)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleMoviesScrapeDouban(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID       string `json:"id"`
+		DoubanID string `json:"doubanId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := s.opts.Engine.ScrapeMovieFromDouban(r.Context(), req.ID, req.DoubanID); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.opts.Engine.ListMovies()})
+}
+
+func (s *Server) handleTVScrapeDouban(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID       string `json:"id"`
+		DoubanID string `json:"doubanId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := s.opts.Engine.ScrapeTVFromDouban(r.Context(), req.ID, req.DoubanID); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.opts.Engine.ListTVShows()})
 }
 
 func (s *Server) handleMoviesList(w http.ResponseWriter, r *http.Request) {

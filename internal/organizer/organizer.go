@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"neatmedia/internal/config"
+	"neatmedia/internal/douban"
 	"neatmedia/internal/nfo"
 	"neatmedia/internal/parser"
 	"neatmedia/internal/template"
@@ -748,6 +749,167 @@ func (e *Engine) ScrapeTV(ctx context.Context, id string, manualTMDBID int, post
 
 	e.addHistory("tv", "scrape", fmt.Sprintf("%s (%d)", detail.Title, detail.Year), "success",
 		fmt.Sprintf("第 1 步 [匹配刮削] · 已写入 tvshow.nfo、季海报及 %d 集单集 NFO/剧照", len(item.Episodes)))
+	return item, nil
+}
+
+// ScrapeMovieFromDouban populates movie metadata and poster from a Douban subject ID.
+func (e *Engine) ScrapeMovieFromDouban(ctx context.Context, id string, doubanID string) (*MovieItem, error) {
+	cfg := e.store.Get()
+	client, err := douban.NewClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	e.mu.RLock()
+	item, ok := e.movies[id]
+	e.mu.RUnlock()
+	if !ok {
+		return nil, errors.New("未找到该电影项目")
+	}
+
+	sub, err := client.GetSubject(ctx, doubanID)
+	if err != nil {
+		return nil, err
+	}
+
+	detail := &tmdb.MovieDetail{
+		IMDbID:        sub.IMDbID,
+		Title:         sub.Title,
+		OriginalTitle: sub.OriginalTitle,
+		Overview:      sub.Overview,
+		ReleaseDate:   sub.ReleaseDate,
+		Year:          sub.Year,
+		Runtime:       sub.Runtime,
+		Rating:        sub.Rating,
+		VoteCount:     sub.VoteCount,
+		Genres:        sub.Genres,
+		Countries:     sub.Countries,
+		Directors:     sub.Directors,
+	}
+	if item.Meta != nil && item.Meta.ID > 0 {
+		detail.ID = item.Meta.ID
+		detail.BackdropPath = item.Meta.BackdropPath
+	}
+	for i, name := range sub.Actors {
+		detail.Cast = append(detail.Cast, tmdb.Actor{Name: name, Order: i})
+	}
+
+	videoDir := filepath.Dir(item.FilePath)
+	isLoose := filepath.Clean(videoDir) == filepath.Clean(item.SourceDir)
+	baseName := strings.TrimSuffix(filepath.Base(item.FilePath), filepath.Ext(item.FilePath))
+
+	comp := item.Companions
+	if cfg.GenerateNFO {
+		nfoPath := filepath.Join(videoDir, "movie.nfo")
+		if isLoose {
+			nfoPath = filepath.Join(videoDir, baseName+".nfo")
+		}
+		if err := nfo.WriteMovieNFO(nfoPath, detail, cfg.TMDBImageBase); err != nil {
+			return nil, fmt.Errorf("写入 movie.nfo 失败: %w", err)
+		}
+		comp.NFO = nfoPath
+	}
+	if cfg.DownloadPoster && sub.PosterURL != "" {
+		pPath := filepath.Join(videoDir, "poster.jpg")
+		if isLoose {
+			pPath = filepath.Join(videoDir, baseName+"-poster.jpg")
+		}
+		if err := client.DownloadImage(ctx, sub.PosterURL, pPath); err == nil {
+			comp.Poster = pPath
+		}
+	}
+
+	e.mu.Lock()
+	item.Meta = detail
+	item.Companions = comp
+	item.Status = StatusScraped
+	item.FromLocalNFO = false
+	item.Error = ""
+	e.refreshMoviePreviewsLocked(item, cfg)
+	e.mu.Unlock()
+
+	e.addHistory("movie", "scrape", fmt.Sprintf("%s (%d)", detail.Title, detail.Year), "success",
+		fmt.Sprintf("第 1 步 [豆瓣刮削 #%s] · 已写入 NFO 并下载海报", sub.ID))
+	return item, nil
+}
+
+// ScrapeTVFromDouban populates TV show metadata and poster from a Douban subject ID.
+func (e *Engine) ScrapeTVFromDouban(ctx context.Context, id string, doubanID string) (*TVShowItem, error) {
+	cfg := e.store.Get()
+	client, err := douban.NewClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	e.mu.RLock()
+	item, ok := e.tvShows[id]
+	e.mu.RUnlock()
+	if !ok {
+		return nil, errors.New("未找到该剧集项目")
+	}
+
+	sub, err := client.GetSubject(ctx, doubanID)
+	if err != nil {
+		return nil, err
+	}
+
+	seasonSet := make(map[int]bool)
+	for _, ep := range item.Episodes {
+		if ep.Season > 0 {
+			seasonSet[ep.Season] = true
+		}
+	}
+
+	detail := &tmdb.TVDetail{
+		IMDbID:           sub.IMDbID,
+		Title:            sub.Title,
+		OriginalTitle:    sub.OriginalTitle,
+		Overview:         sub.Overview,
+		FirstAirDate:     sub.ReleaseDate,
+		Year:             sub.Year,
+		NumberOfSeasons:  max(1, len(seasonSet)),
+		NumberOfEpisodes: len(item.Episodes),
+		Rating:           sub.Rating,
+		VoteCount:        sub.VoteCount,
+		Genres:           sub.Genres,
+		Countries:        sub.Countries,
+		Creators:         sub.Directors,
+	}
+	if item.Meta != nil && item.Meta.ID > 0 {
+		detail.ID = item.Meta.ID
+		detail.BackdropPath = item.Meta.BackdropPath
+	}
+	for i, name := range sub.Actors {
+		detail.Cast = append(detail.Cast, tmdb.Actor{Name: name, Order: i})
+	}
+
+	showRoot := item.ShowDir
+	comp := item.Companions
+	if cfg.GenerateNFO {
+		nfoPath := filepath.Join(showRoot, "tvshow.nfo")
+		if err := nfo.WriteTVShowNFO(nfoPath, detail, cfg.TMDBImageBase); err != nil {
+			return nil, fmt.Errorf("写入 tvshow.nfo 失败: %w", err)
+		}
+		comp.NFO = nfoPath
+	}
+	if cfg.DownloadPoster && sub.PosterURL != "" {
+		pPath := filepath.Join(showRoot, "poster.jpg")
+		if err := client.DownloadImage(ctx, sub.PosterURL, pPath); err == nil {
+			comp.Poster = pPath
+		}
+	}
+
+	e.mu.Lock()
+	item.Meta = detail
+	item.Companions = comp
+	item.Status = StatusScraped
+	item.FromLocalNFO = false
+	item.Error = ""
+	e.refreshTVPreviewsLocked(item, cfg)
+	e.mu.Unlock()
+
+	e.addHistory("tv", "scrape", fmt.Sprintf("%s (%d)", detail.Title, detail.Year), "success",
+		fmt.Sprintf("第 1 步 [豆瓣刮削 #%s] · 已写入 tvshow.nfo 并下载海报", sub.ID))
 	return item, nil
 }
 

@@ -12,6 +12,7 @@ const state = {
   checkedTV: new Set(),
   busy: false,
   modalItemId: null,
+  matchSource: 'tmdb', // tmdb | douban
   artworkTab: 'poster',
   dirModalCallback: null,
   dirModalCurrent: '',
@@ -655,10 +656,12 @@ function closeModal(id) {
 
 function openMatchModal(itemId) {
   state.modalItemId = itemId;
+  state.matchSource = 'tmdb';
+  updateMatchSourceUI();
   const item = currentItems().find(i => i.id === itemId);
   if (!item) return;
   const isTV = state.activeTab === 'tv';
-  document.getElementById('match-modal-title').textContent = isTV ? '手动搜索 TMDB 剧集' : '手动搜索 TMDB 电影';
+  document.getElementById('match-modal-title').textContent = isTV ? '手动搜索匹配（剧集）' : '手动搜索匹配（电影）';
   document.getElementById('match-modal-sub').textContent = item.fileName || item.dirName;
   document.getElementById('match-search-input').value = item.meta?.title || item.parsedTitle || '';
   document.getElementById('match-results').innerHTML = '';
@@ -666,17 +669,58 @@ function openMatchModal(itemId) {
   runManualSearch();
 }
 
+function switchMatchSource(src) {
+  state.matchSource = src;
+  updateMatchSourceUI();
+  runManualSearch();
+}
+
+function updateMatchSourceUI() {
+  const isDouban = state.matchSource === 'douban';
+  document.getElementById('match-src-tmdb').className = isDouban ? 'btn btn-sm' : 'btn btn-soft btn-sm';
+  document.getElementById('match-src-douban').className = isDouban ? 'btn btn-soft btn-sm' : 'btn btn-sm';
+  document.getElementById('match-search-input').placeholder = isDouban
+    ? '输入片名、豆瓣 ID 或粘贴豆瓣链接...'
+    : '输入片名或直接输入 TMDB ID...';
+}
+
 async function runManualSearch() {
   const query = document.getElementById('match-search-input').value.trim();
   const isTV = state.activeTab === 'tv';
   const box = document.getElementById('match-results');
   if (!query) return;
+
+  if (state.matchSource === 'douban') {
+    box.innerHTML = '<div style="font-size:12px; color:var(--text-muted)">正在搜索豆瓣...</div>';
+    try {
+      const data = await api(`/api/douban/search?query=${encodeURIComponent(query)}`);
+      const results = data.results || [];
+      if (results.length === 0) {
+        box.innerHTML = '<div style="font-size:12px; color:var(--text-muted)">豆瓣未找到结果，可直接输入豆瓣条目 ID 或链接</div>';
+        return;
+      }
+      box.innerHTML = results.map(r => `
+        <div class="card" style="padding:10px 12px; display:flex; gap:12px; align-items:center">
+          <div class="poster-thumb">${r.image ? `<img src="/api/douban/image?url=${encodeURIComponent(r.image)}" alt="" />` : '豆'}</div>
+          <div style="flex:1; min-width:0">
+            <div style="font-size:13px; font-weight:600">${escapeHtml(r.title)} <span style="font-weight:400; color:var(--text-muted)">(${r.year || '-'})</span></div>
+            <div class="mono" style="font-size:11px; color:var(--text-muted)">${escapeHtml(r.originalTitle || '')} · 豆瓣 #${escapeHtml(r.id)}</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="applyDoubanMatch('${escapeJs(r.id)}')">选用并刮削</button>
+        </div>
+      `).join('');
+    } catch (err) {
+      box.innerHTML = `<div style="font-size:12px; color:var(--err)">${escapeHtml(err.message)}</div>`;
+    }
+    return;
+  }
+
   box.innerHTML = '<div style="font-size:12px; color:var(--text-muted)">正在搜索 TMDB...</div>';
   try {
     const data = await api(`/api/tmdb/search?type=${isTV ? 'tv' : 'movie'}&query=${encodeURIComponent(query)}`);
     const results = data.results || [];
     if (results.length === 0) {
-      box.innerHTML = '<div style="font-size:12px; color:var(--text-muted)">未找到匹配结果，可尝试英文原名或直接输入 TMDB ID</div>';
+      box.innerHTML = '<div style="font-size:12px; color:var(--text-muted)">未找到匹配结果，可尝试英文原名、TMDB ID 或切换上方「豆瓣」搜索</div>';
       return;
     }
     box.innerHTML = results.map(r => `
@@ -692,6 +736,25 @@ async function runManualSearch() {
     `).join('');
   } catch (err) {
     box.innerHTML = `<div style="font-size:12px; color:var(--err)">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function applyDoubanMatch(doubanId) {
+  const isTV = state.activeTab === 'tv';
+  closeModal('modal-match');
+  showProgress(true, '正在从豆瓣拉取元数据与海报并写入 NFO...', 55);
+  try {
+    const data = await api(isTV ? '/api/tv/scrape-douban' : '/api/movies/scrape-douban', {
+      method: 'POST',
+      body: JSON.stringify({ id: state.modalItemId, doubanId }),
+    });
+    applyListUpdate(isTV, data.items);
+    showToast('已从豆瓣拉取元数据并写入本地 NFO');
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    showProgress(false);
+    loadHistory(true);
   }
 }
 
@@ -1143,6 +1206,7 @@ function syncSettingsForm() {
   document.getElementById('cfg-tv-dir').value = c.tvTargetDir || '';
   document.getElementById('cfg-tv-tpl').value = c.tvTemplate || '';
   document.getElementById('cfg-tmdb-key').value = c.tmdbApiKey || '';
+  document.getElementById('cfg-douban-cookie').value = c.doubanCookie || '';
   document.getElementById('cfg-lang').value = c.language || 'zh-CN';
   document.getElementById('cfg-proxy-type').value = c.proxyType || 'none';
   document.getElementById('cfg-proxy-url').value = c.proxyUrl || '';
@@ -1225,6 +1289,7 @@ function readSettingsForm() {
     tvTargetDir: document.getElementById('cfg-tv-dir').value.trim(),
     tvTemplate: document.getElementById('cfg-tv-tpl').value.trim(),
     tmdbApiKey: document.getElementById('cfg-tmdb-key').value.trim(),
+    doubanCookie: document.getElementById('cfg-douban-cookie').value.trim(),
     language: document.getElementById('cfg-lang').value,
     proxyType: document.getElementById('cfg-proxy-type').value,
     proxyUrl: document.getElementById('cfg-proxy-url').value.trim(),

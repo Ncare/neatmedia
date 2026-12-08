@@ -26,6 +26,7 @@ type Config struct {
 	TMDBAPIKey    string `json:"tmdbApiKey"`
 	TMDBAPIBase   string `json:"tmdbApiBase"`
 	TMDBImageBase string `json:"tmdbImageBase"`
+	DoubanCookie  string `json:"doubanCookie"`
 	Language      string `json:"language"` // zh-CN, zh-TW, en-US
 
 	ProxyType string `json:"proxyType"` // none, http, socks5

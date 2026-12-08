@@ -305,6 +305,10 @@
                   </div>
                 </div>
               </div>
+              <div class="field" style="margin-top:12px">
+                <label>豆瓣 Cookie（可选，仅在豆瓣触发限流时填写）</label>
+                <input id="cfg-douban-cookie" class="input mono" type="password" placeholder="从浏览器复制 movie.douban.com 的 Cookie（可留空）" />
+              </div>
               <div id="proxy-test-msg" class="hidden" style="margin-top:10px; font-size:12px; padding:8px 12px; border-radius:8px"></div>
             </div>
 
@@ -346,6 +350,10 @@
         <button class="btn btn-sm" onclick="closeModal('modal-match')">关闭</button>
       </div>
       <div class="modal-body">
+        <div style="display:flex; gap:8px; margin-bottom:2px">
+          <button id="match-src-tmdb" class="btn btn-soft btn-sm" onclick="switchMatchSource('tmdb')">TMDB（主力）</button>
+          <button id="match-src-douban" class="btn btn-sm" onclick="switchMatchSource('douban')">豆瓣（兜底/国产老片）</button>
+        </div>
         <div class="input-row">
           <input id="match-search-input" class="input" type="text" placeholder="输入片名或直接输入 TMDB ID..." onkeydown="if(event.key==='Enter') runManualSearch()" />
           <button class="btn btn-primary" onclick="runManualSearch()">搜索</button>
