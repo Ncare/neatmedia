@@ -73,6 +73,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/tv/meta", s.handleTVMeta)
 
 	s.mux.HandleFunc("/api/history", s.handleHistory)
+	s.mux.HandleFunc("/api/scan/progress", s.handleScanProgress)
 
 	sub, _ := fs.Sub(web.FS, ".")
 	fileServer := http.FileServer(http.FS(sub))
@@ -644,6 +645,10 @@ func (s *Server) handleTVMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": s.opts.Engine.ListTVShows()})
+}
+
+func (s *Server) handleScanProgress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.opts.Engine.GetScanProgress())
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {

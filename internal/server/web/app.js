@@ -495,6 +495,21 @@ async function scanCurrent() {
   const btn = document.getElementById('btn-scan');
   btn.disabled = true;
   btn.textContent = '扫描中...';
+
+  let pollTimer = null;
+  if (sourceDir) {
+    showProgress(true, `正在扫描${isTV ? '剧集' : '电影'}目录...`, 5);
+    pollTimer = setInterval(async () => {
+      try {
+        const p = await api('/api/scan/progress');
+        if (p && p.running && p.total > 0) {
+          const pct = Math.min(99, Math.max(5, Math.round((p.done / p.total) * 100)));
+          showProgress(true, `正在扫描${isTV ? '剧集' : '电影'} (${p.done}/${p.total} · 已发现 ${p.found} 项)：${p.current || ''}`, pct);
+        }
+      } catch {}
+    }, 250);
+  }
+
   try {
     const data = await api(isTV ? '/api/tv/scan' : '/api/movies/scan', {
       method: 'POST',
@@ -521,6 +536,8 @@ async function scanCurrent() {
   } catch (err) {
     showToast(err.message);
   } finally {
+    if (pollTimer) clearInterval(pollTimer);
+    showProgress(false);
     btn.disabled = false;
     btn.textContent = '扫描目录';
   }

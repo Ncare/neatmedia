@@ -104,12 +104,22 @@ type HistoryEntry struct {
 	Detail    string `json:"detail"`
 }
 
+type ScanProgress struct {
+	Running   bool   `json:"running"`
+	MediaType string `json:"mediaType"`
+	Total     int    `json:"total"`
+	Done      int    `json:"done"`
+	Found     int    `json:"found"`
+	Current   string `json:"current"`
+}
+
 type Engine struct {
-	mu      sync.RWMutex
-	store   *config.Store
-	movies  map[string]*MovieItem
-	tvShows map[string]*TVShowItem
-	history []HistoryEntry
+	mu       sync.RWMutex
+	store    *config.Store
+	movies   map[string]*MovieItem
+	tvShows  map[string]*TVShowItem
+	history  []HistoryEntry
+	scanProg ScanProgress
 }
 
 func NewEngine(store *config.Store) *Engine {
@@ -188,6 +198,18 @@ func (e *Engine) ListTVShows() []*TVShowItem {
 	return out
 }
 
+func (e *Engine) GetScanProgress() ScanProgress {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.scanProg
+}
+
+func (e *Engine) setScanProgress(p ScanProgress) {
+	e.mu.Lock()
+	e.scanProg = p
+	e.mu.Unlock()
+}
+
 func (e *Engine) ClearMovies() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -219,8 +241,23 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 		return nil, err
 	}
 
+	e.setScanProgress(ScanProgress{
+		Running:   true,
+		MediaType: "movie",
+		Total:     len(entries),
+	})
+	defer e.setScanProgress(ScanProgress{Running: false, MediaType: "movie", Total: len(entries), Done: len(entries)})
+
 	scanned := make(map[string]*MovieItem)
-	for _, entry := range entries {
+	for idx, entry := range entries {
+		e.setScanProgress(ScanProgress{
+			Running:   true,
+			MediaType: "movie",
+			Total:     len(entries),
+			Done:      idx + 1,
+			Found:     len(scanned),
+			Current:   entry.Name(),
+		})
 		full := filepath.Join(sourceDir, entry.Name())
 		if !entry.IsDir() {
 			if !parser.IsVideoFile(entry.Name()) {
@@ -325,10 +362,25 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 		return nil, err
 	}
 
+	e.setScanProgress(ScanProgress{
+		Running:   true,
+		MediaType: "tv",
+		Total:     len(entries),
+	})
+	defer e.setScanProgress(ScanProgress{Running: false, MediaType: "tv", Total: len(entries), Done: len(entries)})
+
 	scanned := make(map[string]*TVShowItem)
 	looseGroups := make(map[string]*TVShowItem)
 
-	for _, entry := range entries {
+	for idx, entry := range entries {
+		e.setScanProgress(ScanProgress{
+			Running:   true,
+			MediaType: "tv",
+			Total:     len(entries),
+			Done:      idx + 1,
+			Found:     len(scanned),
+			Current:   entry.Name(),
+		})
 		full := filepath.Join(sourceDir, entry.Name())
 		if entry.IsDir() {
 			showTitle, showYear := parser.ParseTVShowName(entry.Name())
