@@ -1,60 +1,88 @@
-# NeatMedia
+<p align="center">
+  <img src="assets/icon.png" width="96" height="96" alt="NeatMedia Icon" />
+</p>
 
-轻量、简洁、开箱即用的电影与剧集刮削整理工作台（tinyMediaManager 的极简替代方案）。
+<h1 align="center">NeatMedia</h1>
 
-## 核心特性
-
-- **电影与剧集分离工作台**：独立的电影源/目标目录、剧集源/目标目录，大幅提高识别准确率。
-- **清晰三步工作流**：
-  1. **匹配刮削**：自动/手动匹配 TMDB，写入兼容 Jellyfin / Emby / Kodi / Infuse 的 `.nfo`，并下载海报（`poster.jpg`）、背景图（`fanart.jpg`）、剧集季海报（`seasonXX-poster.jpg`）与单集剧照（`-thumb.jpg`）。
-  2. **重命名**：按自定义命名模板规范命名视频及目录，并自动同步重命名伴随的 `.nfo` 和图片。
-  3. **移动入库**：整包移动到目标媒体目录（跨盘符安全移动、目标冲突默认跳过并提示、自动清理源目录遗留空文件夹）。
-- **内置网络代理**：支持 HTTP / SOCKS5 代理配置与一键连通性测试，海报/演员头像/单集剧照均自动走后端代理加载。
-- **一套代码，三端原生体验**：
-  - **Windows / macOS 原生客户端**：基于纯 Go `mygo`（无 CGO），调用系统 WebView2 / WKWebView 与原生文件夹选择框。
-  - **NAS / Docker Web 版**：单二进制内嵌前端，Alpine 镜像约 ~25MB，支持 `amd64` + `arm64`，内置服务器目录浏览器。
+<p align="center">
+  轻量、顺手的电影与剧集刮削整理工具 —— 献给觉得 tinyMediaManager 太复杂的你
+</p>
 
 ---
 
-## 通过 GitHub Actions 自动构建镜像并部署到 NAS
+## 为什么做 NeatMedia？
 
-1. **推送代码到 GitHub**（默认分支为 `main`）：
-   ```powershell
-   git init
-   git branch -M main
-   git add .
-   git commit -m "init neatmedia"
-   git remote add origin https://github.com/<你的GitHub用户名>/<仓库名>.git
-   git push -u origin main
-   ```
-2. **等待 Actions 完成**：
-   - 打开 GitHub 仓库的 **Actions** 页面，等待 `Build & Publish` 中的 **Build & Push Docker Image (GHCR)** 运行完成（通常 1 分钟左右）。
-   - 镜像会自动推送到：`ghcr.io/<你的GitHub用户名>/<仓库名>:latest`（同时支持 `linux/amd64` 和 `linux/arm64`）。
-   - *(提示：如果仓库是 Private 私有仓库，NAS 拉取前可在 GitHub 右上角 Packages 里把该镜像设为 Public，或者在 NAS 上 `docker login ghcr.io` 登录一次即可。)*
-3. **在 NAS 上部署**：
-   - 使用精简版 [docker-compose.yml](docker-compose.yml)，只需要挂载下载总目录（`/downloads`）和媒体总目录（`/media`）两行即可；多块硬盘时也可统一挂在 `/media/volume2` 等子目录下。
-   - 运行 `docker compose up -d`，浏览器打开 `http://<NAS-IP>:8090`，在界面中选择电影/剧集对应的子目录即可使用。
+如果你只需要把下载好的电影和剧集**刮削出海报与简介、按习惯重命名、整洁地移进媒体库**，交给 Jellyfin / Emby / Kodi / Infuse 播放，那么传统媒体管理工具上百个配置项和繁杂菜单往往让人望而却步。
+
+**NeatMedia 只保留你每天真正会用到的核心流程**，开箱即用、界面清爽，同时支持 **Windows 桌面端、macOS 桌面端** 和 **NAS (Docker) 网页端**。
 
 ---
 
-## 本地编译桌面客户端
+## 核心功能
 
-### Windows 原生桌面客户端
-```powershell
-$env:CGO_ENABLED = "0"
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o NeatMedia.exe ./cmd/desktop
+- **电影与剧集分开整理**
+  各自独立的源目录、目标媒体目录和命名规则，识别更准，界面更清爽。
+- **清晰可控的三步工作流**
+  1. **匹配刮削**：自动识别片名与季/集号，生成兼容 Jellyfin / Emby / Kodi / Infuse 的 `.nfo` 文件，并下载海报、背景图、剧集季海报与单集剧照（缺少单集图时自动用背景图兜底）。
+  2. **重命名**：按你的自定义模板规范重命名视频和文件夹，并同步重命名伴随的 `.nfo` 与图片。
+  3. **移动入库**：整包移入目标媒体库，支持跨盘安全移动；目标已有同名文件默认**跳过并提示**，移动后自动清理源目录遗留的空文件夹。
+- **优先读取本地 NFO**
+  目录里已有 `.nfo` 和图片时直接读取展示，无需重复联网；重新刮削后可一键覆盖更新。
+- **TMDB 主力 + 豆瓣兜底**
+  默认使用 TMDB 获取高清海报与完整分集信息；遇到国产老片或冷门剧集，可在手动搜索窗口一键切换到**豆瓣**补全中文资料。
+- **所见即所得的细节微调**
+  支持手动重新匹配、在线更换海报/背景图、直接编辑影片元数据与分集标题，改动前可直观对比旧路径与新路径。
+- **灵活的自定义命名模板**
+  支持片名、原标题、年份、季/集号、单集标题、分辨率、视频编码、音频编码、HDR、片源等变量，设置页提供实时预览。
+- **内置网络代理 & 三套主题**
+  支持 HTTP / SOCKS5 代理配置与一键测速；内置**暗夜、浅色、石板**三套主题自由切换。
+
+---
+
+## 快速开始
+
+### 方式一：NAS / Docker 部署（推荐）
+
+只需挂载一个**下载总目录**和一个**媒体总目录**，电影和剧集的子目录直接在网页界面里选择即可：
+
+```yaml
+services:
+  neatmedia:
+    image: ghcr.io/ncare/neatmedia:latest
+    container_name: neatmedia
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      - TZ=Asia/Shanghai
+      - NEATMEDIA_CONFIG_DIR=/config
+    volumes:
+      - ./config:/config
+      - /volume1/Download:/downloads
+      - /volume1/Media:/media
 ```
 
-### macOS 原生桌面客户端（支持跨平台交叉编译）
-```powershell
-$env:CGO_ENABLED = "0"
-$env:GOOS = "darwin"
-$env:GOARCH = "arm64" # Apple Silicon；Intel Mac 用 amd64
-go build -trimpath -ldflags="-s -w" -o NeatMedia-mac-arm64 ./cmd/desktop
-```
+启动容器后，浏览器打开 `http://<你的NAS地址>:8090` 即可使用。
 
-## 命名模板变量
+### 方式二：Windows / macOS 桌面客户端
 
-- **电影模板默认**：`{title} ({year})/{title} ({year}).{ext}`
-- **剧集模板默认**：`{title} ({year})/Season {season:02d}/{title} S{season:02d}E{episode:02d} - {episode_title}.{ext}`
-- 支持变量：`{title}`、`{original_title}`、`{year}`、`{tmdb_id}`、`{season}`、`{season:02d}`、`{episode}`、`{episode:02d}`、`{episode_title}`、`{ext}`
+前往仓库的 **Actions** 或 **Releases** 页面下载对应系统的客户端（仅约 10MB，无需安装任何运行环境），双击打开即可使用。
+
+---
+
+## 初次使用 3 步配置
+
+1. 打开左侧 **「设置与模板」**，填入你的 **TMDB API Key**（如网络需要，可顺手配置代理并点击「测试连接」）。
+2. 选择好电影/剧集的**源目录**和**目标媒体目录**，按需微调命名模板并保存。
+3. 回到 **「电影整理」** 或 **「剧集整理」** → 点击 **「扫描目录」** → 依次点击 **`1. 匹配刮削` → `2. 重命名` → `3. 移动入库`** 即可完成整理。
+
+---
+
+## 常用命名模板示例
+
+- **电影默认**：`{title} ({year})/{title} ({year}).{ext}`
+  > 示例：`星际穿越 (2014)/星际穿越 (2014).mkv`
+- **电影带规格**：`{title} ({year})/{title} - {original_title} [{resolution}] [{video_codec}] [{audio_codec}].{ext}`
+  > 示例：`星际穿越 (2014)/星际穿越 - Interstellar [2160p] [HEVC] [TrueHD Atmos].mkv`
+- **剧集默认**：`{title} ({year})/Season {season:02d}/{title} S{season:02d}E{episode:02d} - {episode_title}.{ext}`
+  > 示例：`人生切割术 (2022)/Season 01/人生切割术 S01E01 - 关于地狱的好消息.mkv`
