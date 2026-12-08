@@ -371,7 +371,7 @@ function renderDetail() {
         ${meta.cast.map(a => `
           <div class="cast-card">
             <div class="cast-avatar">
-              ${a.profilePath ? `<img src="${imgUrl(a.profilePath, 'w185')}" alt="" loading="lazy" />` : escapeHtml((a.name || '?').slice(0, 1))}
+              ${a.profilePath ? `<img src="${imgUrl(a.profilePath, 'w185')}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${escapeJs((a.name || '?').slice(0, 1))}'))" />` : escapeHtml((a.name || '?').slice(0, 1))}
             </div>
             <div class="cast-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</div>
             <div class="cast-role" title="${escapeHtml(a.role)}">${escapeHtml(a.role || '')}</div>
