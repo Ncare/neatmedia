@@ -398,7 +398,7 @@ html, body {
 .stepper {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 36px;
   padding: 0 4px;
   border-radius: 10px;
@@ -408,8 +408,38 @@ html, body {
 
 .stepper .btn {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: 7px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-sub);
+  font-weight: 500;
+}
+
+.stepper .btn:hover:not(:disabled) {
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border-color: var(--border-subtle);
+}
+
+.stepper .btn.step-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px var(--accent-soft);
+}
+
+.stepper .btn.step-active:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.stepper .btn.step-active .step-num {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: transparent;
+  color: #fff;
 }
 
 .step-num {

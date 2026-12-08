@@ -235,9 +235,23 @@ function renderList() {
   document.getElementById('select-all-cb').checked = list.length > 0 && list.every(i => checked.has(i.id));
 
   const suffix = checked.size > 0 ? ` (${checked.size})` : '';
-  document.getElementById('btn-step-scrape').innerHTML = `<span class="step-num">1</span> 匹配刮削${suffix}`;
-  document.getElementById('btn-step-rename').innerHTML = `<span class="step-num">2</span> 重命名${suffix}`;
-  document.getElementById('btn-step-move').innerHTML = `<span class="step-num">3</span> 移动入库${suffix}`;
+  const btnScrape = document.getElementById('btn-step-scrape');
+  const btnRename = document.getElementById('btn-step-rename');
+  const btnMove = document.getElementById('btn-step-move');
+  btnScrape.innerHTML = `<span class="step-num">1</span> 匹配刮削${suffix}`;
+  btnRename.innerHTML = `<span class="step-num">2</span> 重命名${suffix}`;
+  btnMove.innerHTML = `<span class="step-num">3</span> 移动入库${suffix}`;
+
+  // Highlight the next recommended step based on currently selected item's status.
+  let activeStep = 'scrape';
+  if (selItem) {
+    if (selItem.status === 'renamed') activeStep = 'move';
+    else if (selItem.status === 'scraped') activeStep = 'rename';
+    else activeStep = 'scrape';
+  }
+  btnScrape.classList.toggle('step-active', activeStep === 'scrape');
+  btnRename.classList.toggle('step-active', activeStep === 'rename');
+  btnMove.classList.toggle('step-active', activeStep === 'move');
 
   const container = document.getElementById('items-list');
   if (list.length === 0) {
