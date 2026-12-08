@@ -65,4 +65,29 @@ func TestWriteMovieAndTVNFO(t *testing.T) {
 	if readEp.Name != "关于地狱的好消息" || readEp.SeasonNumber != 1 || readEp.EpisodeNumber != 1 {
 		t.Errorf("ReadEpisodeNFO mismatch: %+v", readEp)
 	}
+
+	// Verify tolerant parsing of third-party NFO with BOM, empty numeric tags, and actors.
+	thirdPartyPath := filepath.Join(tmp, "thirdparty.nfo")
+	bomXML := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<movie>
+  <title>测试第三方NFO</title>
+  <runtime>120 min</runtime>
+  <year></year>
+  <premiered>2020-05-01</premiered>
+  <rating>8.8</rating>
+  <actor>
+    <name>张译</name>
+    <role>主角</role>
+    <order></order>
+    <type>Actor</type>
+  </actor>
+</movie>`)...)
+	_ = os.WriteFile(thirdPartyPath, bomXML, 0o644)
+	tp, err := ReadMovieNFO(thirdPartyPath)
+	if err != nil {
+		t.Fatalf("ReadMovieNFO thirdparty failed: %v", err)
+	}
+	if tp.Year != 2020 || tp.Runtime != 120 || tp.Rating != 8.8 || len(tp.Cast) != 1 || tp.Cast[0].Name != "张译" {
+		t.Fatalf("thirdparty NFO parsed unexpectedly: %+v", tp)
+	}
 }

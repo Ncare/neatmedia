@@ -212,37 +212,185 @@ func writeXMLFile(destPath string, doc any) error {
 	return os.WriteFile(destPath, content, 0o644)
 }
 
+type readUniqueID struct {
+	Type  string `xml:"type,attr"`
+	Value string `xml:",chardata"`
+}
+
+type readRatingEntry struct {
+	Value string `xml:"value"`
+	Votes string `xml:"votes"`
+}
+
+type readRatings struct {
+	Items []readRatingEntry `xml:"rating"`
+}
+
+type readActorXML struct {
+	Name  string `xml:"name"`
+	Role  string `xml:"role"`
+	Type  string `xml:"type"`
+	Order string `xml:"order"`
+	Thumb string `xml:"thumb"`
+	ID    string `xml:"tmdbid"`
+}
+
+type readMovieNFO struct {
+	Title         string         `xml:"title"`
+	OriginalTitle string         `xml:"originaltitle"`
+	Tagline       string         `xml:"tagline"`
+	Plot          string         `xml:"plot"`
+	Outline       string         `xml:"outline"`
+	Runtime       string         `xml:"runtime"`
+	MPAA          string         `xml:"mpaa"`
+	UniqueIDs     []readUniqueID `xml:"uniqueid"`
+	TMDBID        string         `xml:"tmdbid"`
+	IMDbID        string         `xml:"imdbid"`
+	Year          string         `xml:"year"`
+	Premiered     string         `xml:"premiered"`
+	Rating        string         `xml:"rating"`
+	Votes         string         `xml:"votes"`
+	Ratings       *readRatings   `xml:"ratings"`
+	Genres        []string       `xml:"genre"`
+	Countries     []string       `xml:"country"`
+	Studios       []string       `xml:"studio"`
+	Directors     []string       `xml:"director"`
+	Credits       []string       `xml:"credits"`
+	Actors        []readActorXML `xml:"actor"`
+	WrappedActors []readActorXML `xml:"actors>actor"`
+}
+
+type readTVShowNFO struct {
+	Title         string         `xml:"title"`
+	OriginalTitle string         `xml:"originaltitle"`
+	Tagline       string         `xml:"tagline"`
+	Plot          string         `xml:"plot"`
+	Outline       string         `xml:"outline"`
+	UniqueIDs     []readUniqueID `xml:"uniqueid"`
+	TMDBID        string         `xml:"tmdbid"`
+	IMDbID        string         `xml:"imdbid"`
+	Year          string         `xml:"year"`
+	Premiered     string         `xml:"premiered"`
+	Status        string         `xml:"status"`
+	Season        string         `xml:"season"`
+	Episode       string         `xml:"episode"`
+	Rating        string         `xml:"rating"`
+	Votes         string         `xml:"votes"`
+	Ratings       *readRatings   `xml:"ratings"`
+	Genres        []string       `xml:"genre"`
+	Countries     []string       `xml:"country"`
+	Studios       []string       `xml:"studio"`
+	Directors     []string       `xml:"director"`
+	Credits       []string       `xml:"credits"`
+	Actors        []readActorXML `xml:"actor"`
+	WrappedActors []readActorXML `xml:"actors>actor"`
+}
+
+type readEpisodeNFO struct {
+	Title     string         `xml:"title"`
+	ShowTitle string         `xml:"showtitle"`
+	Season    string         `xml:"season"`
+	Episode   string         `xml:"episode"`
+	Plot      string         `xml:"plot"`
+	Aired     string         `xml:"aired"`
+	Runtime   string         `xml:"runtime"`
+	Rating    string         `xml:"rating"`
+	Votes     string         `xml:"votes"`
+	UniqueIDs []readUniqueID `xml:"uniqueid"`
+	Ratings   *readRatings   `xml:"ratings"`
+}
+
+func stripBOM(data []byte) []byte {
+	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
+		return data[3:]
+	}
+	return data
+}
+
+func parseIntLoose(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	var digits strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		} else if digits.Len() > 0 {
+			break
+		}
+	}
+	v, _ := strconv.Atoi(digits.String())
+	return v
+}
+
+func parseFloatLoose(s string) float64 {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	v, _ := strconv.ParseFloat(s, 64)
+	return v
+}
+
+func convertReadActors(lists ...[]readActorXML) []tmdb.Actor {
+	var out []tmdb.Actor
+	seen := make(map[string]bool)
+	for _, list := range lists {
+		for _, a := range list {
+			name := strings.TrimSpace(a.Name)
+			if name == "" || seen[name] {
+				continue
+			}
+			// Skip non-actor entries if Jellyfin/Emby stored Director/Writer inside <actor><type>
+			if t := strings.ToLower(strings.TrimSpace(a.Type)); t != "" && t != "actor" && t != "gueststar" {
+				continue
+			}
+			seen[name] = true
+			out = append(out, tmdb.Actor{
+				ID:          parseIntLoose(a.ID),
+				Name:        name,
+				Role:        strings.TrimSpace(a.Role),
+				Order:       parseIntLoose(a.Order),
+				ProfilePath: extractProfilePath(a.Thumb),
+			})
+		}
+	}
+	return out
+}
+
 func ReadMovieNFO(path string) (*tmdb.MovieDetail, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var doc movieNFO
-	if err := xml.Unmarshal(data, &doc); err != nil {
+	var doc readMovieNFO
+	if err := xml.Unmarshal(stripBOM(data), &doc); err != nil {
 		return nil, err
 	}
 	m := &tmdb.MovieDetail{
-		ID:            doc.TMDBID,
+		ID:            parseIntLoose(doc.TMDBID),
 		IMDbID:        strings.TrimSpace(doc.IMDbID),
 		Title:         strings.TrimSpace(doc.Title),
 		OriginalTitle: strings.TrimSpace(doc.OriginalTitle),
 		Tagline:       strings.TrimSpace(doc.Tagline),
 		Overview:      strings.TrimSpace(firstNonEmpty(doc.Plot, doc.Outline)),
 		ReleaseDate:   strings.TrimSpace(doc.Premiered),
-		Year:          doc.Year,
-		Runtime:       doc.Runtime,
+		Year:          parseIntLoose(doc.Year),
+		Runtime:       parseIntLoose(doc.Runtime),
 		Certification: strings.TrimSpace(doc.MPAA),
-		Genres:        doc.Genres,
-		Countries:     doc.Countries,
-		Studios:       doc.Studios,
-		Directors:     doc.Directors,
-		Writers:       doc.Credits,
+		Genres:        mergeUniqueStrings(doc.Genres),
+		Countries:     mergeUniqueStrings(doc.Countries),
+		Studios:       mergeUniqueStrings(doc.Studios),
+		Directors:     mergeUniqueStrings(doc.Directors),
+		Writers:       mergeUniqueStrings(doc.Credits),
+		Cast:          convertReadActors(doc.Actors, doc.WrappedActors),
 	}
 	for _, uid := range doc.UniqueIDs {
 		switch strings.ToLower(uid.Type) {
 		case "tmdb":
 			if m.ID == 0 {
-				m.ID, _ = strconv.Atoi(strings.TrimSpace(uid.Value))
+				m.ID = parseIntLoose(uid.Value)
 			}
 		case "imdb":
 			if m.IMDbID == "" {
@@ -251,19 +399,14 @@ func ReadMovieNFO(path string) (*tmdb.MovieDetail, error) {
 		}
 	}
 	if m.Year == 0 && len(m.ReleaseDate) >= 4 {
-		m.Year, _ = strconv.Atoi(m.ReleaseDate[:4])
+		m.Year = parseIntLoose(m.ReleaseDate[:4])
 	}
 	if doc.Ratings != nil && len(doc.Ratings.Items) > 0 {
-		m.Rating = doc.Ratings.Items[0].Value
-		m.VoteCount = doc.Ratings.Items[0].Votes
-	}
-	for _, a := range doc.Actors {
-		m.Cast = append(m.Cast, tmdb.Actor{
-			Name:        strings.TrimSpace(a.Name),
-			Role:        strings.TrimSpace(a.Role),
-			Order:       a.Order,
-			ProfilePath: extractProfilePath(a.Thumb),
-		})
+		m.Rating = parseFloatLoose(doc.Ratings.Items[0].Value)
+		m.VoteCount = parseIntLoose(doc.Ratings.Items[0].Votes)
+	} else if doc.Rating != "" {
+		m.Rating = parseFloatLoose(doc.Rating)
+		m.VoteCount = parseIntLoose(doc.Votes)
 	}
 	return m, nil
 }
@@ -273,32 +416,33 @@ func ReadTVShowNFO(path string) (*tmdb.TVDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	var doc tvshowNFO
-	if err := xml.Unmarshal(data, &doc); err != nil {
+	var doc readTVShowNFO
+	if err := xml.Unmarshal(stripBOM(data), &doc); err != nil {
 		return nil, err
 	}
 	tv := &tmdb.TVDetail{
-		ID:               doc.TMDBID,
+		ID:               parseIntLoose(doc.TMDBID),
 		IMDbID:           strings.TrimSpace(doc.IMDbID),
 		Title:            strings.TrimSpace(doc.Title),
 		OriginalTitle:    strings.TrimSpace(doc.OriginalTitle),
 		Tagline:          strings.TrimSpace(doc.Tagline),
-		Overview:         strings.TrimSpace(doc.Plot),
+		Overview:         strings.TrimSpace(firstNonEmpty(doc.Plot, doc.Outline)),
 		FirstAirDate:     strings.TrimSpace(doc.Premiered),
-		Year:             doc.Year,
+		Year:             parseIntLoose(doc.Year),
 		Status:           strings.TrimSpace(doc.Status),
-		NumberOfSeasons:  doc.Season,
-		NumberOfEpisodes: doc.Episode,
-		Genres:           doc.Genres,
-		Countries:        doc.Countries,
-		Networks:         doc.Studios,
+		NumberOfSeasons:  parseIntLoose(doc.Season),
+		NumberOfEpisodes: parseIntLoose(doc.Episode),
+		Genres:           mergeUniqueStrings(doc.Genres),
+		Countries:        mergeUniqueStrings(doc.Countries),
+		Networks:         mergeUniqueStrings(doc.Studios),
 		Creators:         mergeUniqueStrings(doc.Credits, doc.Directors),
+		Cast:             convertReadActors(doc.Actors, doc.WrappedActors),
 	}
 	for _, uid := range doc.UniqueIDs {
 		switch strings.ToLower(uid.Type) {
 		case "tmdb":
 			if tv.ID == 0 {
-				tv.ID, _ = strconv.Atoi(strings.TrimSpace(uid.Value))
+				tv.ID = parseIntLoose(uid.Value)
 			}
 		case "imdb":
 			if tv.IMDbID == "" {
@@ -307,19 +451,14 @@ func ReadTVShowNFO(path string) (*tmdb.TVDetail, error) {
 		}
 	}
 	if tv.Year == 0 && len(tv.FirstAirDate) >= 4 {
-		tv.Year, _ = strconv.Atoi(tv.FirstAirDate[:4])
+		tv.Year = parseIntLoose(tv.FirstAirDate[:4])
 	}
 	if doc.Ratings != nil && len(doc.Ratings.Items) > 0 {
-		tv.Rating = doc.Ratings.Items[0].Value
-		tv.VoteCount = doc.Ratings.Items[0].Votes
-	}
-	for _, a := range doc.Actors {
-		tv.Cast = append(tv.Cast, tmdb.Actor{
-			Name:        strings.TrimSpace(a.Name),
-			Role:        strings.TrimSpace(a.Role),
-			Order:       a.Order,
-			ProfilePath: extractProfilePath(a.Thumb),
-		})
+		tv.Rating = parseFloatLoose(doc.Ratings.Items[0].Value)
+		tv.VoteCount = parseIntLoose(doc.Ratings.Items[0].Votes)
+	} else if doc.Rating != "" {
+		tv.Rating = parseFloatLoose(doc.Rating)
+		tv.VoteCount = parseIntLoose(doc.Votes)
 	}
 	return tv, nil
 }
@@ -329,26 +468,29 @@ func ReadEpisodeNFO(path string) (*tmdb.EpisodeDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	var doc episodeNFO
-	if err := xml.Unmarshal(data, &doc); err != nil {
+	var doc readEpisodeNFO
+	if err := xml.Unmarshal(stripBOM(data), &doc); err != nil {
 		return nil, err
 	}
 	ep := &tmdb.EpisodeDetail{
-		SeasonNumber:  doc.Season,
-		EpisodeNumber: doc.Episode,
+		SeasonNumber:  parseIntLoose(doc.Season),
+		EpisodeNumber: parseIntLoose(doc.Episode),
 		Name:          strings.TrimSpace(doc.Title),
 		Overview:      strings.TrimSpace(doc.Plot),
 		AirDate:       strings.TrimSpace(doc.Aired),
-		Runtime:       doc.Runtime,
+		Runtime:       parseIntLoose(doc.Runtime),
 	}
 	for _, uid := range doc.UniqueIDs {
 		if strings.ToLower(uid.Type) == "tmdb" {
-			ep.ID, _ = strconv.Atoi(strings.TrimSpace(uid.Value))
+			ep.ID = parseIntLoose(uid.Value)
 		}
 	}
 	if doc.Ratings != nil && len(doc.Ratings.Items) > 0 {
-		ep.Rating = doc.Ratings.Items[0].Value
-		ep.VoteCount = doc.Ratings.Items[0].Votes
+		ep.Rating = parseFloatLoose(doc.Ratings.Items[0].Value)
+		ep.VoteCount = parseIntLoose(doc.Ratings.Items[0].Votes)
+	} else if doc.Rating != "" {
+		ep.Rating = parseFloatLoose(doc.Rating)
+		ep.VoteCount = parseIntLoose(doc.Votes)
 	}
 	return ep, nil
 }
