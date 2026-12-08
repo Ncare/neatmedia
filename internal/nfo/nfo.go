@@ -309,7 +309,7 @@ func stripBOM(data []byte) []byte {
 
 func parseIntLoose(s string) int {
 	s = strings.TrimSpace(s)
-	if s == "" {
+	if s == "" || strings.HasPrefix(s, "-") {
 		return 0
 	}
 	var digits strings.Builder
