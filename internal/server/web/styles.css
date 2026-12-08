@@ -318,7 +318,8 @@ html, body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
+  height: 36px;
+  padding: 0 8px 0 10px;
   border-radius: 10px;
   background: var(--bg-surface-2);
   border: 1px solid var(--border-subtle);
@@ -326,6 +327,12 @@ html, body {
   min-width: 0;
   flex: 1;
   max-width: 460px;
+}
+
+#btn-scan {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
 }
 
 .dir-path {
@@ -392,10 +399,17 @@ html, body {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px;
-  border-radius: 11px;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: 10px;
   background: var(--bg-surface-2);
   border: 1px solid var(--border-subtle);
+}
+
+.stepper .btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
 }
 
 .step-num {
