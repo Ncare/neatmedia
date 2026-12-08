@@ -349,7 +349,7 @@ function renderDetail() {
     ? [
         { k: '首播日期', v: meta.firstAirDate || '-' },
         { k: '状态 / 季数', v: `${meta.status || '-'} · 共 ${meta.numberOfSeasons || 0} 季` },
-        { k: '主创', v: (meta.creators || []).join(' / ') || '-' },
+        { k: '导演', v: (meta.creators || []).join(' / ') || '-' },
         { k: '播出平台 / 地区', v: [...(meta.networks || []), ...(meta.countries || [])].slice(0, 2).join(' · ') || '-' },
         { k: 'IMDb ID', v: meta.imdbId || '-' },
       ]
@@ -776,7 +776,7 @@ function openEditModal(itemId) {
         <input id="ed-genres" class="input" type="text" value="${escapeHtml((m.genres || []).join(', '))}" />
       </div>
       <div class="field">
-        <label>${isTV ? '主创（逗号分隔）' : '导演（逗号分隔）'}</label>
+        <label>导演（逗号分隔）</label>
         <input id="ed-crew" class="input" type="text" value="${escapeHtml(((isTV ? m.creators : m.directors) || []).join(', '))}" />
       </div>
       <div class="field">

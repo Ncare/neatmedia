@@ -635,14 +635,20 @@ func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 	for _, n := range raw.Networks {
 		detail.Networks = append(detail.Networks, n.Name)
 	}
-	for _, cr := range raw.CreatedBy {
-		detail.Creators = appendUnique(detail.Creators, cr.Name)
+	for _, cr := range raw.Credits.Crew {
+		if cr.Job == "Director" || cr.Job == "Series Director" {
+			detail.Creators = appendUnique(detail.Creators, cr.Name)
+		}
+		if len(detail.Creators) >= 3 {
+			break
+		}
 	}
 	if len(detail.Creators) == 0 {
-		for _, cr := range raw.Credits.Crew {
-			switch cr.Job {
-			case "Director", "Creator", "Executive Producer", "Series Director", "Writer":
-				detail.Creators = appendUnique(detail.Creators, cr.Name)
+		for _, cr := range raw.AggregateCredits.Crew {
+			for _, j := range cr.Jobs {
+				if j.Job == "Director" || j.Job == "Series Director" {
+					detail.Creators = appendUnique(detail.Creators, cr.Name)
+				}
 			}
 			if len(detail.Creators) >= 3 {
 				break
@@ -650,16 +656,8 @@ func (c *Client) GetTVDetails(ctx context.Context, id int) (*TVDetail, error) {
 		}
 	}
 	if len(detail.Creators) == 0 {
-		for _, cr := range raw.AggregateCredits.Crew {
-			for _, j := range cr.Jobs {
-				switch j.Job {
-				case "Director", "Creator", "Series Director", "Executive Producer", "Writer":
-					detail.Creators = appendUnique(detail.Creators, cr.Name)
-				}
-			}
-			if len(detail.Creators) >= 3 {
-				break
-			}
+		for _, cr := range raw.CreatedBy {
+			detail.Creators = appendUnique(detail.Creators, cr.Name)
 		}
 	}
 	for _, s := range raw.Seasons {

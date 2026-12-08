@@ -154,7 +154,7 @@ func WriteTVShowNFO(destPath string, tv *tmdb.TVDetail, imageBase string) error 
 		Genres:        tv.Genres,
 		Countries:     tv.Countries,
 		Studios:       tv.Networks,
-		Credits:       tv.Creators,
+		Directors:     tv.Creators,
 	}
 	if tv.ID > 0 {
 		doc.UniqueIDs = append(doc.UniqueIDs, uniqueID{Type: "tmdb", Default: true, Value: strconv.Itoa(tv.ID)})
@@ -435,7 +435,7 @@ func ReadTVShowNFO(path string) (*tmdb.TVDetail, error) {
 		Genres:           mergeUniqueStrings(doc.Genres),
 		Countries:        mergeUniqueStrings(doc.Countries),
 		Networks:         mergeUniqueStrings(doc.Studios),
-		Creators:         mergeUniqueStrings(doc.Credits, doc.Directors),
+		Creators:         mergeUniqueStrings(doc.Directors, doc.Credits),
 		Cast:             convertReadActors(doc.Actors, doc.WrappedActors),
 	}
 	for _, uid := range doc.UniqueIDs {
