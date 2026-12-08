@@ -86,11 +86,13 @@
               <span id="wb-dir-label" style="color:var(--accent-text); font-weight:600; flex-shrink:0">电影源</span>
               <span id="wb-source-path" class="dir-path">未选择源目录</span>
               <button class="btn btn-sm" onclick="pickSourceDir()">选择</button>
+              <button class="btn btn-sm" onclick="clearSourceDir()" title="清空源目录与列表">×</button>
             </div>
             <div class="dir-pill" style="max-width:340px">
-              <span style="color:var(--ok); font-weight:600; flex-shrink:0">目标盘</span>
-              <select id="wb-target-select" onchange="onWorkbenchTargetChange(this.value)" class="mono" style="flex:1; min-width:0; background:transparent; border:none; color:var(--text-main); font-size:12px; outline:none; cursor:pointer"></select>
-              <button class="btn btn-sm" onclick="pickWorkbenchTargetDir()">+</button>
+              <span style="color:var(--ok); font-weight:600; flex-shrink:0">目标</span>
+              <span id="wb-target-path" class="dir-path">未选择目标目录</span>
+              <button class="btn btn-sm" onclick="pickWorkbenchTargetDir()">选择</button>
+              <button class="btn btn-sm" onclick="clearWorkbenchTargetDir()" title="清空目标目录">×</button>
             </div>
             <button id="btn-scan" class="btn" onclick="scanCurrent()">扫描目录</button>
           </div>
@@ -183,18 +185,18 @@
                 <div class="field">
                   <label>电影源目录（待整理）</label>
                   <div class="input-row">
-                    <input id="cfg-movie-src" class="input mono" type="text" placeholder="例如 D:\Downloads\Movies 或 /downloads/movies" />
+                    <input id="cfg-movie-src" class="input mono" type="text" placeholder="例如 D:\Downloads\Movies 或 /downloads/movie" />
                     <button class="btn" onclick="pickDirForInput('cfg-movie-src', '选择电影源目录')">浏览</button>
+                    <button class="btn" onclick="clearDirInput('cfg-movie-src')">清空</button>
                   </div>
                 </div>
                 <div class="field">
-                  <label>电影目标媒体库目录（支持多盘切换）</label>
+                  <label>电影目标媒体库目录</label>
                   <div class="input-row">
-                    <input id="cfg-movie-dir" class="input mono" type="text" placeholder="例如 E:\Media\Movies 或 /volume1/Media/Movie" oninput="updateTemplatePreviews()" />
+                    <input id="cfg-movie-dir" class="input mono" type="text" placeholder="例如 E:\Media\Movies 或 /media/Movie" oninput="updateTemplatePreviews()" />
                     <button class="btn" onclick="pickDirForInput('cfg-movie-dir', '选择电影目标目录')">浏览</button>
-                    <button class="btn btn-soft" onclick="addTargetDir('movie')">+ 加入多盘</button>
+                    <button class="btn" onclick="clearDirInput('cfg-movie-dir')">清空</button>
                   </div>
-                  <div id="cfg-movie-dirs-list" class="var-chips"></div>
                 </div>
               </div>
               <div class="field" style="margin-top:12px">
@@ -232,16 +234,16 @@
                   <div class="input-row">
                     <input id="cfg-tv-src" class="input mono" type="text" placeholder="例如 D:\Downloads\TV 或 /downloads/tv" />
                     <button class="btn" onclick="pickDirForInput('cfg-tv-src', '选择剧集源目录')">浏览</button>
+                    <button class="btn" onclick="clearDirInput('cfg-tv-src')">清空</button>
                   </div>
                 </div>
                 <div class="field">
-                  <label>剧集目标媒体库目录（支持多盘切换）</label>
+                  <label>剧集目标媒体库目录</label>
                   <div class="input-row">
-                    <input id="cfg-tv-dir" class="input mono" type="text" placeholder="例如 E:\Media\TV 或 /volume1/Media/TV" oninput="updateTemplatePreviews()" />
+                    <input id="cfg-tv-dir" class="input mono" type="text" placeholder="例如 E:\Media\TV 或 /media/TV" oninput="updateTemplatePreviews()" />
                     <button class="btn" onclick="pickDirForInput('cfg-tv-dir', '选择剧集目标目录')">浏览</button>
-                    <button class="btn btn-soft" onclick="addTargetDir('tv')">+ 加入多盘</button>
+                    <button class="btn" onclick="clearDirInput('cfg-tv-dir')">清空</button>
                   </div>
-                  <div id="cfg-tv-dirs-list" class="var-chips"></div>
                 </div>
               </div>
               <div class="field" style="margin-top:12px">

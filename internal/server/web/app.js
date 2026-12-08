@@ -170,7 +170,7 @@ function switchTab(tab) {
     const isTV = tab === 'tv';
     document.getElementById('wb-dir-label').textContent = isTV ? '剧集源' : '电影源';
     document.getElementById('wb-source-path').textContent = (isTV ? state.config.tvSourceDir : state.config.movieSourceDir) || '未选择源目录';
-    renderWorkbenchTargetSelect();
+    document.getElementById('wb-target-path').textContent = (isTV ? state.config.tvTargetDir : state.config.movieTargetDir) || '未选择目标目录';
     document.getElementById('search-input').value = '';
     renderFilterPills();
     renderList();
@@ -492,17 +492,13 @@ function renderDetail() {
 async function scanCurrent() {
   const isTV = state.activeTab === 'tv';
   const sourceDir = isTV ? state.config.tvSourceDir : state.config.movieSourceDir;
-  if (!sourceDir) {
-    showToast(`请先选择${isTV ? '剧集' : '电影'}源目录`);
-    return;
-  }
   const btn = document.getElementById('btn-scan');
   btn.disabled = true;
   btn.textContent = '扫描中...';
   try {
     const data = await api(isTV ? '/api/tv/scan' : '/api/movies/scan', {
       method: 'POST',
-      body: JSON.stringify({ sourceDir }),
+      body: JSON.stringify({ sourceDir: sourceDir || '' }),
     });
     if (isTV) {
       state.tvShows = data.items || [];
@@ -517,7 +513,11 @@ async function scanCurrent() {
     renderFilterPills();
     renderList();
     renderDetail();
-    showToast(`扫描完成：共发现 ${(data.items || []).length} 个${isTV ? '剧集' : '电影'}项目`);
+    if (!sourceDir) {
+      showToast(`${isTV ? '剧集' : '电影'}源目录为空，列表已清空`);
+    } else {
+      showToast(`扫描完成：共发现 ${(data.items || []).length} 个${isTV ? '剧集' : '电影'}项目`);
+    }
   } catch (err) {
     showToast(err.message);
   } finally {
@@ -1068,37 +1068,30 @@ async function clearHistory() {
   showToast('已清空执行记录');
 }
 
-function renderWorkbenchTargetSelect() {
-  const sel = document.getElementById('wb-target-select');
-  if (!sel) return;
+async function clearSourceDir() {
   const isTV = state.activeTab === 'tv';
-  const dirs = isTV ? (state.config.tvTargetDirs || []) : (state.config.movieTargetDirs || []);
-  const active = isTV ? (state.config.tvTargetDir || '') : (state.config.movieTargetDir || '');
-  if (dirs.length === 0) {
-    sel.innerHTML = '<option value="">未配置目标目录</option>';
-    return;
-  }
-  sel.innerHTML = dirs.map(d =>
-    `<option value="${escapeHtml(d)}" ${d === active ? 'selected' : ''}>${escapeHtml(d)}</option>`
-  ).join('');
-}
-
-async function onWorkbenchTargetChange(newDir) {
-  if (!newDir) return;
-  const isTV = state.activeTab === 'tv';
-  if (isTV) {
-    state.config.tvTargetDir = newDir;
-    state.config.tvTargetDirs = Array.from(new Set([...(state.config.tvTargetDirs || []), newDir]));
-  } else {
-    state.config.movieTargetDir = newDir;
-    state.config.movieTargetDirs = Array.from(new Set([...(state.config.movieTargetDirs || []), newDir]));
-  }
+  if (isTV) state.config.tvSourceDir = '';
+  else state.config.movieSourceDir = '';
   try {
     state.config = await api('/api/config', { method: 'PUT', body: JSON.stringify(state.config) });
+    document.getElementById('wb-source-path').textContent = '未选择源目录';
+    applyListUpdate(isTV, []);
+    showToast(`已清空${isTV ? '剧集' : '电影'}源目录与列表`);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function setWorkbenchTargetDir(newDir) {
+  const isTV = state.activeTab === 'tv';
+  if (isTV) state.config.tvTargetDir = newDir;
+  else state.config.movieTargetDir = newDir;
+  try {
+    state.config = await api('/api/config', { method: 'PUT', body: JSON.stringify(state.config) });
+    document.getElementById('wb-target-path').textContent = newDir || '未选择目标目录';
     const data = await api(isTV ? '/api/tv' : '/api/movies');
     applyListUpdate(isTV, data.items);
-    renderWorkbenchTargetSelect();
-    showToast(`已切换目标盘：${newDir}`);
+    showToast(newDir ? `已切换目标目录：${newDir}` : '已清空目标目录');
   } catch (err) {
     showToast(err.message);
   }
@@ -1107,56 +1100,21 @@ async function onWorkbenchTargetChange(newDir) {
 function pickWorkbenchTargetDir() {
   const isTV = state.activeTab === 'tv';
   const cur = isTV ? state.config.tvTargetDir : state.config.movieTargetDir;
-  chooseDirectory(isTV ? '添加/切换剧集目标目录' : '添加/切换电影目标目录', cur, (chosen) => {
-    onWorkbenchTargetChange(chosen);
+  chooseDirectory(isTV ? '选择剧集目标目录' : '选择电影目标目录', cur, (chosen) => {
+    setWorkbenchTargetDir(chosen);
   });
 }
 
-function renderSettingsTargetLists() {
-  const renderChips = (kind, dirs) => {
-    const el = document.getElementById(kind === 'tv' ? 'cfg-tv-dirs-list' : 'cfg-movie-dirs-list');
-    if (!el) return;
-    if (!dirs || dirs.length === 0) {
-      el.innerHTML = '';
-      return;
-    }
-    el.innerHTML = dirs.map(d => `
-      <span class="chip" style="display:inline-flex; align-items:center; gap:6px">
-        <span onclick="selectSettingTarget('${kind}','${escapeJs(d)}')" title="设为当前默认">${escapeHtml(d)}</span>
-        <span onclick="removeTargetDir('${kind}','${escapeJs(d)}')" style="color:var(--text-muted); cursor:pointer">×</span>
-      </span>
-    `).join('');
-  };
-  renderChips('movie', state.config.movieTargetDirs || []);
-  renderChips('tv', state.config.tvTargetDirs || []);
+function clearWorkbenchTargetDir() {
+  setWorkbenchTargetDir('');
 }
 
-function selectSettingTarget(kind, dir) {
-  document.getElementById(kind === 'tv' ? 'cfg-tv-dir' : 'cfg-movie-dir').value = dir;
-  updateTemplatePreviews();
-}
-
-function addTargetDir(kind) {
-  const input = document.getElementById(kind === 'tv' ? 'cfg-tv-dir' : 'cfg-movie-dir');
-  const val = input.value.trim();
-  if (!val) {
-    chooseDirectory(kind === 'tv' ? '添加剧集目标目录' : '添加电影目标目录', '', (chosen) => {
-      input.value = chosen;
-      addTargetDir(kind);
-    });
-    return;
+function clearDirInput(inputId) {
+  const el = document.getElementById(inputId);
+  if (el) {
+    el.value = '';
+    updateTemplatePreviews();
   }
-  const key = kind === 'tv' ? 'tvTargetDirs' : 'movieTargetDirs';
-  const list = Array.from(new Set([...(state.config[key] || []), val]));
-  state.config[key] = list;
-  renderSettingsTargetLists();
-  showToast(`已添加到常用目标盘列表：${val}`);
-}
-
-function removeTargetDir(kind, dir) {
-  const key = kind === 'tv' ? 'tvTargetDirs' : 'movieTargetDirs';
-  state.config[key] = (state.config[key] || []).filter(d => d !== dir);
-  renderSettingsTargetLists();
 }
 
 function syncSettingsForm() {
@@ -1178,7 +1136,6 @@ function syncSettingsForm() {
   document.getElementById('cfg-ep-thumb').checked = !!c.downloadEpisodeThumb;
   document.getElementById('cfg-clean-empty').checked = !!c.cleanEmptyDirs;
   document.getElementById('cfg-conflict').value = c.conflictPolicy || 'skip';
-  renderSettingsTargetLists();
   updateTemplatePreviews();
 }
 

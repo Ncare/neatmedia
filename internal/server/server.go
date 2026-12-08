@@ -103,7 +103,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "保存配置失败: "+err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, s.opts.Store.Get())
+		saved := s.opts.Store.Get()
+		if strings.TrimSpace(saved.MovieSourceDir) == "" {
+			s.opts.Engine.ClearMovies()
+		}
+		if strings.TrimSpace(saved.TVSourceDir) == "" {
+			s.opts.Engine.ClearTV()
+		}
+		writeJSON(w, http.StatusOK, saved)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -264,8 +271,6 @@ func (s *Server) handleLocalImage(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.opts.Store.Get()
 	roots := []string{cfg.MovieSourceDir, cfg.MovieTargetDir, cfg.TVSourceDir, cfg.TVTargetDir}
-	roots = append(roots, cfg.MovieTargetDirs...)
-	roots = append(roots, cfg.TVTargetDirs...)
 	allowed := false
 	for _, root := range roots {
 		root = strings.TrimSpace(root)

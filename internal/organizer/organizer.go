@@ -188,13 +188,26 @@ func (e *Engine) ListTVShows() []*TVShowItem {
 	return out
 }
 
+func (e *Engine) ClearMovies() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.movies = make(map[string]*MovieItem)
+}
+
+func (e *Engine) ClearTV() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tvShows = make(map[string]*TVShowItem)
+}
+
 func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 	sourceDir = strings.TrimSpace(sourceDir)
 	if sourceDir == "" {
-		sourceDir = e.store.Get().MovieSourceDir
+		sourceDir = strings.TrimSpace(e.store.Get().MovieSourceDir)
 	}
 	if sourceDir == "" {
-		return nil, errors.New("请先选择或配置电影源目录")
+		e.ClearMovies()
+		return []*MovieItem{}, nil
 	}
 	info, err := os.Stat(sourceDir)
 	if err != nil || !info.IsDir() {
@@ -296,10 +309,11 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 	sourceDir = strings.TrimSpace(sourceDir)
 	if sourceDir == "" {
-		sourceDir = e.store.Get().TVSourceDir
+		sourceDir = strings.TrimSpace(e.store.Get().TVSourceDir)
 	}
 	if sourceDir == "" {
-		return nil, errors.New("请先选择或配置剧集源目录")
+		e.ClearTV()
+		return []*TVShowItem{}, nil
 	}
 	info, err := os.Stat(sourceDir)
 	if err != nil || !info.IsDir() {
