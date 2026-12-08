@@ -10,9 +10,6 @@ services:
       - NEATMEDIA_CONFIG_DIR=/config
     volumes:
       - ./config:/config
-      # 电影源目录与目标媒体目录（请按你的 NAS 实际路径修改左侧）
-      - /volume1/downloads/movies:/downloads/movies
-      - /volume1/media/movies:/media/movies
-      # 剧集源目录与目标媒体目录
-      - /volume1/downloads/tv:/downloads/tv
-      - /volume1/media/tv:/media/tv
+      # 只需挂载下载总目录和媒体总目录，电影/剧集子目录在网页界面中选择即可
+      - /volume1/Download:/downloads
+      - /volume1/Media:/media

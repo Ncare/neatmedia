@@ -90,4 +90,34 @@ func TestWriteMovieAndTVNFO(t *testing.T) {
 	if tp.Year != 2020 || tp.Runtime != 120 || tp.Rating != 8.8 || len(tp.Cast) != 1 || tp.Cast[0].Name != "张译" {
 		t.Fatalf("thirdparty NFO parsed unexpectedly: %+v", tp)
 	}
+
+	// Verify round-trip WriteTVShowNFO -> ReadTVShowNFO preserves directors, seasons, and cast.
+	tvNFOPath := filepath.Join(tmp, "tvshow.nfo")
+	err = WriteTVShowNFO(tvNFOPath, &tmdb.TVDetail{
+		ID:               307853,
+		IMDbID:           "tt36982492",
+		Title:            "今天是太阳雨",
+		OriginalTitle:    "今天是太阳雨",
+		Year:             2026,
+		FirstAirDate:     "2026-11-06",
+		Status:           "Ended",
+		NumberOfSeasons:  1,
+		NumberOfEpisodes: 24,
+		Rating:           8.6,
+		Creators:         []string{"某导演"},
+		Cast: []tmdb.Actor{
+			{Name: "演员A", Role: "郑雨", Order: 0, ProfilePath: "/a.jpg"},
+			{Name: "演员B", Role: "陈砚周", Order: 1, ProfilePath: "/b.jpg"},
+		},
+	}, "https://image.tmdb.org/t/p")
+	if err != nil {
+		t.Fatalf("WriteTVShowNFO: %v", err)
+	}
+	readTV, err := ReadTVShowNFO(tvNFOPath)
+	if err != nil {
+		t.Fatalf("ReadTVShowNFO: %v", err)
+	}
+	if len(readTV.Creators) != 1 || readTV.Creators[0] != "某导演" || len(readTV.Cast) != 2 || readTV.Cast[0].Name != "演员A" || readTV.NumberOfSeasons != 1 {
+		t.Fatalf("ReadTVShowNFO round-trip mismatch: %+v", readTV)
+	}
 }

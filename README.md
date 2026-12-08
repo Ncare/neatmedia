@@ -32,9 +32,8 @@
    - 镜像会自动推送到：`ghcr.io/<你的GitHub用户名>/<仓库名>:latest`（同时支持 `linux/amd64` 和 `linux/arm64`）。
    - *(提示：如果仓库是 Private 私有仓库，NAS 拉取前可在 GitHub 右上角 Packages 里把该镜像设为 Public，或者在 NAS 上 `docker login ghcr.io` 登录一次即可。)*
 3. **在 NAS 上部署**：
-   - 复制 [docker-compose.yml](docker-compose.yml)，把 `image:` 里的用户名和仓库名改成你的（**注意必须全小写**），并把左侧挂载路径改成你的 NAS 实际路径。
-   - 运行 `docker compose up -d`（或在群晖 Container Manager / 飞牛 / Unraid / 极空间里导入该 compose）。
-   - 浏览器打开 `http://<NAS-IP>:8090` 即可使用。
+   - 使用精简版 [docker-compose.yml](docker-compose.yml)，只需要挂载下载总目录（`/downloads`）和媒体总目录（`/media`）两行即可；多块硬盘时也可统一挂在 `/media/volume2` 等子目录下。
+   - 运行 `docker compose up -d`，浏览器打开 `http://<NAS-IP>:8090`，在界面中选择电影/剧集对应的子目录即可使用。
 
 ---
 
