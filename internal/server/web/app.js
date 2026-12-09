@@ -396,6 +396,44 @@ function renderDetail() {
     </div>
   ` : '';
 
+  const movieStillsHtml = (() => {
+    if (isTV) return '';
+    const backdrops = meta.backdrops || [];
+    const localFanart = item.companions?.fanart ? localImgUrl(item.companions.fanart) : '';
+    if (backdrops.length === 0 && !localFanart && !meta.backdropPath) {
+      return '';
+    }
+    const cards = backdrops.length > 0
+      ? backdrops.slice(0, 8).map(b => {
+          const isCur = b.filePath === meta.backdropPath;
+          return `
+            <div class="still-card ${isCur ? 'active' : ''}" onclick="setMovieBackdrop('${item.id}', '${escapeJs(b.filePath)}')" title="点击设为电影背景图 fanart.jpg">
+              <img src="${imgUrl(b.filePath, 'w500')}" alt="" loading="lazy" />
+              ${isCur ? '<span class="still-badge">当前 fanart</span>' : ''}
+            </div>
+          `;
+        }).join('')
+      : `
+          <div class="still-card active" onclick="loadMovieStills('${item.id}')" title="点击加载更多 TMDB 剧照">
+            <img src="${meta.backdropPath ? imgUrl(meta.backdropPath, 'w500') : localFanart}" alt="" loading="lazy" />
+            <span class="still-badge">当前 fanart</span>
+          </div>
+        `;
+
+    return `
+      <div>
+        <div class="section-head">
+          <span class="section-title">电影剧照 (fanart)</span>
+          ${backdrops.length === 0
+            ? `<button class="btn btn-sm" onclick="loadMovieStills('${item.id}')">从 TMDB 加载更多剧照</button>`
+            : `<span style="font-size:11px; color:var(--text-muted)">点击任意剧照可设为 fanart.jpg</span>`
+          }
+        </div>
+        <div class="stills-row">${cards}</div>
+      </div>
+    `;
+  })();
+
   const pathSection = isTV ? `
     <div>
       <div class="section-head">
@@ -497,6 +535,7 @@ function renderDetail() {
       </div>
 
       ${castHtml}
+      ${movieStillsHtml}
       ${pathSection}
     </div>
   `;
@@ -946,6 +985,54 @@ async function saveEditMeta() {
     showToast('元数据已保存并写入本地 NFO');
   } catch (err) {
     showToast(err.message);
+  }
+}
+
+async function loadMovieStills(itemId) {
+  const item = state.movies.find(i => i.id === itemId);
+  if (!item || !item.meta) return;
+  showProgress(true, '正在从 TMDB 加载电影剧照...', 45);
+  try {
+    const qs = new URLSearchParams({
+      type: 'movie',
+      id: String(item.meta.id || 0),
+      query: item.meta.title || item.parsedTitle || '',
+      year: String(item.meta.year || item.parsedYear || 0),
+    });
+    const data = await api(`/api/tmdb/artwork?${qs.toString()}`);
+    item.meta.posters = data.posters || item.meta.posters || [];
+    item.meta.backdrops = data.backdrops || [];
+    if (!item.meta.id && data.tmdbId) item.meta.id = data.tmdbId;
+    renderDetail();
+    if (item.meta.backdrops.length === 0) showToast('TMDB 暂无更多剧照');
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    showProgress(false);
+  }
+}
+
+async function setMovieBackdrop(itemId, filePath) {
+  const item = state.movies.find(i => i.id === itemId);
+  if (!item || !item.meta) return;
+  if (item.meta.backdropPath === filePath) return;
+  showProgress(true, '正在下载并更新 fanart.jpg...', 60);
+  try {
+    const data = await api('/api/movies/scrape', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: item.id,
+        tmdbId: item.meta.id,
+        posterPath: item.meta.posterPath || '',
+        backdropPath: filePath,
+      }),
+    });
+    applyListUpdate(false, data.items);
+    showToast('已更新电影背景图 fanart.jpg');
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    showProgress(false);
   }
 }
 
