@@ -42,6 +42,7 @@ type CompanionFiles struct {
 
 type MovieItem struct {
 	ID            string            `json:"id"`
+	ScanOrder     int               `json:"-"`
 	SourceDir     string            `json:"sourceDir"`
 	FilePath      string            `json:"filePath"`
 	FileName      string            `json:"fileName"`
@@ -78,6 +79,7 @@ type TVEpisodeItem struct {
 
 type TVShowItem struct {
 	ID            string            `json:"id"`
+	ScanOrder     int               `json:"-"`
 	SourceDir     string            `json:"sourceDir"`
 	ShowDir       string            `json:"showDir"`
 	DirName       string            `json:"dirName"`
@@ -179,6 +181,9 @@ func (e *Engine) ListMovies() []*MovieItem {
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].ScanOrder != out[j].ScanOrder {
+			return out[i].ScanOrder < out[j].ScanOrder
+		}
 		return strings.ToLower(out[i].FileName) < strings.ToLower(out[j].FileName)
 	})
 	return out
@@ -194,6 +199,9 @@ func (e *Engine) ListTVShows() []*TVShowItem {
 		out = append(out, tv)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].ScanOrder != out[j].ScanOrder {
+			return out[i].ScanOrder < out[j].ScanOrder
+		}
 		return strings.ToLower(out[i].DirName) < strings.ToLower(out[j].DirName)
 	})
 	return out
@@ -325,6 +333,18 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 			MediaInfo:   parser.ParseMediaInfo(filepath.Base(bestPath), entry.Name()),
 			Status:      StatusPending,
 		}
+	}
+
+	// Assign stable scan order so scraping/renaming never causes rows to jump.
+	orderedMovies := make([]*MovieItem, 0, len(scanned))
+	for _, item := range scanned {
+		orderedMovies = append(orderedMovies, item)
+	}
+	sort.Slice(orderedMovies, func(i, j int) bool {
+		return strings.ToLower(orderedMovies[i].FileName) < strings.ToLower(orderedMovies[j].FileName)
+	})
+	for idx, item := range orderedMovies {
+		item.ScanOrder = idx + 1
 	}
 
 	e.mu.Lock()
@@ -470,6 +490,18 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 				MediaInfo: parser.ParseMediaInfo(entry.Name()),
 			})
 		}
+	}
+
+	// Assign stable scan order so scraping/renaming never causes rows to jump.
+	orderedTV := make([]*TVShowItem, 0, len(scanned))
+	for _, item := range scanned {
+		orderedTV = append(orderedTV, item)
+	}
+	sort.Slice(orderedTV, func(i, j int) bool {
+		return strings.ToLower(orderedTV[i].DirName) < strings.ToLower(orderedTV[j].DirName)
+	})
+	for idx, item := range orderedTV {
+		item.ScanOrder = idx + 1
 	}
 
 	e.mu.Lock()
