@@ -268,17 +268,18 @@ function renderList() {
     const st = statusMeta(item);
     const title = item.meta?.title || item.parsedTitle || item.fileName || item.dirName;
     const year = item.meta?.year || item.parsedYear || '';
-    const sub = isTV
-      ? `${item.dirName} · ${item.episodes?.length || 0} 集 · ${formatBytes(item.totalSize)}`
-      : `${item.fileName} · ${formatBytes(item.size)}`;
+    const subName = isTV ? item.dirName : item.fileName;
+    const sizeText = isTV
+      ? `${item.episodes?.length || 0} 集 · ${formatBytes(item.totalSize)}`
+      : formatBytes(item.size);
     const posterSrc = itemPosterSrc(item, 'w185');
     const poster = posterSrc
       ? `<img src="${posterSrc}" alt="" loading="lazy" />`
       : escapeHtml((title || '?').slice(0, 2));
 
     const ratingHtml = item.meta?.rating > 0
-      ? `<span style="color:var(--warn); font-weight:600; margin-right:5px">★ ${Number(item.meta.rating).toFixed(1)}</span>`
-      : '';
+      ? `<span class="row-rating">★ ${Number(item.meta.rating).toFixed(1)}</span>`
+      : `<span style="color:var(--text-muted)">暂无评分</span>`;
 
     return `
       <div class="media-row ${item.id === selId ? 'selected' : ''}" onclick="selectItem('${item.id}')">
@@ -289,7 +290,11 @@ function renderList() {
             <div class="row-title">${escapeHtml(title)}${year ? ` <span style="font-weight:400; color:var(--text-muted)">(${year})</span>` : ''}</div>
             <span class="badge ${st.cls}">${st.text}</span>
           </div>
-          <div class="row-sub mono">${ratingHtml}${escapeHtml(sub)}</div>
+          <div class="row-sub mono" title="${escapeHtml(subName)}">${escapeHtml(subName)}</div>
+          <div class="row-meta">
+            ${ratingHtml}
+            <span class="row-size mono">${escapeHtml(sizeText)}</span>
+          </div>
         </div>
       </div>
     `;
