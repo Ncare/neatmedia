@@ -276,6 +276,10 @@ function renderList() {
       ? `<img src="${posterSrc}" alt="" loading="lazy" />`
       : escapeHtml((title || '?').slice(0, 2));
 
+    const ratingHtml = item.meta?.rating > 0
+      ? `<span style="color:var(--warn); font-weight:600; margin-right:5px">★ ${Number(item.meta.rating).toFixed(1)}</span>`
+      : '';
+
     return `
       <div class="media-row ${item.id === selId ? 'selected' : ''}" onclick="selectItem('${item.id}')">
         <input type="checkbox" ${checked.has(item.id) ? 'checked' : ''} onclick="event.stopPropagation(); toggleItemCheck('${item.id}', this.checked)" />
@@ -285,7 +289,7 @@ function renderList() {
             <div class="row-title">${escapeHtml(title)}${year ? ` <span style="font-weight:400; color:var(--text-muted)">(${year})</span>` : ''}</div>
             <span class="badge ${st.cls}">${st.text}</span>
           </div>
-          <div class="row-sub mono">${escapeHtml(sub)}</div>
+          <div class="row-sub mono">${ratingHtml}${escapeHtml(sub)}</div>
         </div>
       </div>
     `;
