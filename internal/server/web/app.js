@@ -1276,10 +1276,12 @@ function updateTemplatePreviews() {
 
 function insertToken(inputId, token) {
   const el = document.getElementById(inputId);
-  const start = el.selectionStart || el.value.length;
-  const end = el.selectionEnd || el.value.length;
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
   el.value = el.value.slice(0, start) + token + el.value.slice(end);
+  const newPos = start + token.length;
   el.focus();
+  el.setSelectionRange(newPos, newPos);
   updateTemplatePreviews();
 }
 
