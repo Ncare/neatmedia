@@ -584,12 +584,9 @@ func (e *Engine) ScrapeMovie(ctx context.Context, id string, manualTMDBID int, p
 
 	var comp CompanionFiles
 	if cfg.GenerateNFO {
-		nfoPath := filepath.Join(videoDir, "movie.nfo")
-		if isLoose {
-			nfoPath = filepath.Join(videoDir, baseName+".nfo")
-		}
+		nfoPath := filepath.Join(videoDir, baseName+".nfo")
 		if err := nfo.WriteMovieNFO(nfoPath, detail, cfg.TMDBImageBase); err != nil {
-			return nil, fmt.Errorf("写入 movie.nfo 失败: %w", err)
+			return nil, fmt.Errorf("写入电影 NFO 失败: %w", err)
 		}
 		comp.NFO = nfoPath
 	}
@@ -832,12 +829,9 @@ func (e *Engine) ScrapeMovieFromDouban(ctx context.Context, id string, doubanID 
 
 	comp := item.Companions
 	if cfg.GenerateNFO {
-		nfoPath := filepath.Join(videoDir, "movie.nfo")
-		if isLoose {
-			nfoPath = filepath.Join(videoDir, baseName+".nfo")
-		}
+		nfoPath := filepath.Join(videoDir, baseName+".nfo")
 		if err := nfo.WriteMovieNFO(nfoPath, detail, cfg.TMDBImageBase); err != nil {
-			return nil, fmt.Errorf("写入 movie.nfo 失败: %w", err)
+			return nil, fmt.Errorf("写入电影 NFO 失败: %w", err)
 		}
 		comp.NFO = nfoPath
 	}
@@ -971,7 +965,8 @@ func (e *Engine) RenameMovie(id string) (*MovieItem, error) {
 	}
 
 	if item.Companions.NFO != "" {
-		dst := filepath.Join(newDir, "movie.nfo")
+		newBase := strings.TrimSuffix(newVideoPath, filepath.Ext(newVideoPath))
+		dst := newBase + ".nfo"
 		if filepath.Clean(item.Companions.NFO) != filepath.Clean(dst) {
 			if err := moveFileSafe(item.Companions.NFO, dst, true); err == nil {
 				item.Companions.NFO = dst
@@ -1154,7 +1149,8 @@ func (e *Engine) MoveMovie(id string) (*MovieItem, error) {
 		return nil, fmt.Errorf("移动视频失败: %w", err)
 	}
 	if item.Companions.NFO != "" && fileExists(item.Companions.NFO) {
-		_ = moveFileSafe(item.Companions.NFO, filepath.Join(targetDir, "movie.nfo"), true)
+		targetBase := strings.TrimSuffix(targetVideoPath, filepath.Ext(targetVideoPath))
+		_ = moveFileSafe(item.Companions.NFO, targetBase+".nfo", true)
 	}
 	if item.Companions.Poster != "" && fileExists(item.Companions.Poster) {
 		_ = moveFileSafe(item.Companions.Poster, filepath.Join(targetDir, "poster.jpg"), true)
@@ -1370,17 +1366,10 @@ func (e *Engine) UpdateMovieMeta(id string, upd MovieMetaUpdate) (*MovieItem, er
 	if cfg.GenerateNFO || item.Companions.NFO != "" {
 		nfoPath := item.Companions.NFO
 		if nfoPath == "" {
-			videoDir := filepath.Dir(item.FilePath)
-			isLoose := filepath.Clean(videoDir) == filepath.Clean(item.SourceDir)
-			baseName := strings.TrimSuffix(filepath.Base(item.FilePath), filepath.Ext(item.FilePath))
-			if isLoose {
-				nfoPath = filepath.Join(videoDir, baseName+".nfo")
-			} else {
-				nfoPath = filepath.Join(videoDir, "movie.nfo")
-			}
+			nfoPath = strings.TrimSuffix(item.FilePath, filepath.Ext(item.FilePath)) + ".nfo"
 		}
 		if err := nfo.WriteMovieNFO(nfoPath, item.Meta, cfg.TMDBImageBase); err != nil {
-			return nil, fmt.Errorf("写入 movie.nfo 失败: %w", err)
+			return nil, fmt.Errorf("写入电影 NFO 失败: %w", err)
 		}
 		item.Companions.NFO = nfoPath
 	}

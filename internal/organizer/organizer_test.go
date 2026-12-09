@@ -67,8 +67,8 @@ func TestMovieRenameMoveConflictAndCleanup(t *testing.T) {
 	if renamed.FilePath != wantRenamed {
 		t.Fatalf("renamed path = %q, want %q", renamed.FilePath, wantRenamed)
 	}
-	if !fileExists(filepath.Join(srcDir, "星际穿越 (2014)", "movie.nfo")) {
-		t.Fatalf("companion movie.nfo was not moved with video")
+	if !fileExists(filepath.Join(srcDir, "星际穿越 (2014)", "星际穿越 (2014).nfo")) {
+		t.Fatalf("companion movie NFO was not renamed with video")
 	}
 
 	// Step 3: Move to target dir & verify empty source folder cleanup.
