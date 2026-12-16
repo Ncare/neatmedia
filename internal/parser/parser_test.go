@@ -31,6 +31,12 @@ func TestParseEpisode(t *testing.T) {
 		{"Show.2x05.720p.mkv", 2, 5},
 		{"漫长的季节 第1季 第08集.mp4", 1, 8},
 		{"Season 02/EP04.mkv", 2, 4},
+		{"01.mkv", 1, 1},
+		{"Season 02/30.mp4", 2, 30},
+		{"今天是太阳雨 05.mkv", 1, 5},
+		{"今天是太阳雨.2026.12.2160p.WEB-DL.H265.DDP5.1.mkv", 1, 12},
+		{"[SubGroup][AnimeName][07][1080p].mkv", 1, 7},
+		{"Brooklyn 99 - 03.mkv", 1, 3},
 	}
 	for _, tc := range cases {
 		got := ParseEpisode(tc.path, "TestShow", 2024)

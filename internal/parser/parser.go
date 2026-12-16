@@ -56,6 +56,12 @@ var (
 	reSeasonFolder    = regexp.MustCompile(`(?i)(?:^|[\s._\-])(?:Season[\s._\-]*(\d{1,2})|S(\d{1,2}))(?:$|[\s._\-])`)
 	reChineseSeason   = regexp.MustCompile(`第\s*(\d{1,2})\s*季`)
 	reYear            = regexp.MustCompile(`(?:^|[\s._\-\(\[])((?:19|20)\d{2})(?:$|[\s._\-\)\]])`)
+	reAudioChannels   = regexp.MustCompile(`(?i)\b[257]\.[01]\b`)
+	reBitDepth        = regexp.MustCompile(`(?i)\b(?:8|10|12)[\s._\-]?bit\b`)
+	rePureNumber      = regexp.MustCompile(`^\s*(\d{1,3})\s*$`)
+	reBracketEpisode  = regexp.MustCompile(`(?:\[|【)\s*(\d{1,3})(?:v\d+)?\s*(?:\]|】)`)
+	reBareNumber      = regexp.MustCompile(`(?:^|[\s._\-])(\d{1,3})(?:v\d+)?(?:$|[\s._\-])`)
+	reTrailingBareEp  = regexp.MustCompile(`[\s._\-]+\d{1,3}\s*$`)
 	reBracketTags     = regexp.MustCompile(`\[[^\]]*\]|【[^】]*】|\([^\)]*(?:1080p|2160p|720p|4K|WEB|BluRay|HEVC|x264|x265|HDR)[^\)]*\)`)
 	reReleaseCutoff   = regexp.MustCompile(`(?i)(?:^|[\s._\-])(2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|bdrip|remux|web-dl|webdl|webrip|hdtv|x264|x265|h264|h265|hevc|avc|10bit|hdr10|hdr|dv|dolby|atmos|dts|aac|flac|truehd|ddp|nf|amzn|atvp|dsnp|proper|repack|extended|uncut|directors?[\s._\-]?cut|internal)(?:$|[\s._\-])`)
 	reMultiSpace      = regexp.MustCompile(`\s+`)
@@ -122,6 +128,7 @@ func ParseTVShowName(name string) (string, int) {
 	if loc := reReleaseCutoff.FindStringIndex(cleaned); loc != nil && loc[0] > 0 {
 		cleaned = cleaned[:loc[0]]
 	}
+	cleaned = reTrailingBareEp.ReplaceAllString(cleaned, "")
 
 	return cleanTitle(cleaned), year
 }
@@ -148,6 +155,8 @@ func ParseEpisode(filePath string, fallbackShowTitle string, fallbackYear int) P
 			episode, _ = strconv.Atoi(m[1])
 		} else if m := reEPOnly.FindStringSubmatch(base); m != nil {
 			episode, _ = strconv.Atoi(m[1])
+		} else {
+			episode = parseBareEpisodeNumber(base)
 		}
 		season = parseSeasonFromDir(dir)
 		if season == 0 && episode > 0 {
@@ -185,6 +194,51 @@ func parseSeasonFromDir(dir string) int {
 		return s
 	}
 	return 0
+}
+
+// parseBareEpisodeNumber extracts a plain sequential episode number such as
+// "01", "Show 02", "Show - 03 [1080p]", "[Sub][Show][04][1080p]", or "05 - Title".
+func parseBareEpisodeNumber(base string) int {
+	// 1. Pure numeric filename: "01", "02", ..., "30"
+	if m := rePureNumber.FindStringSubmatch(base); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			return n
+		}
+	}
+
+	// 2. Explicit bracketed episode number like "[01]" or "【12】"
+	if m := reBracketEpisode.FindStringSubmatch(base); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && !isTechNumber(n) {
+			return n
+		}
+	}
+
+	// 3. Strip bracketed tags, release suffix, years, bit-depth, and audio channels,
+	//    then pick the last standalone 1-3 digit number.
+	cleaned := reBracketTags.ReplaceAllString(base, " ")
+	if loc := reReleaseCutoff.FindStringIndex(cleaned); loc != nil && loc[0] > 0 {
+		cleaned = cleaned[:loc[0]]
+	}
+	cleaned = reYear.ReplaceAllString(cleaned, " ")
+	cleaned = reAudioChannels.ReplaceAllString(cleaned, " ")
+	cleaned = reBitDepth.ReplaceAllString(cleaned, " ")
+
+	matches := reBareNumber.FindAllStringSubmatch(cleaned, -1)
+	for i := len(matches) - 1; i >= 0; i-- {
+		if n, err := strconv.Atoi(matches[i][1]); err == nil && n > 0 && !isTechNumber(n) {
+			return n
+		}
+	}
+	return 0
+}
+
+func isTechNumber(n int) bool {
+	switch n {
+	case 264, 265, 480, 576, 720:
+		return true
+	default:
+		return false
+	}
 }
 
 func cleanTitle(s string) string {
