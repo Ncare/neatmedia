@@ -24,10 +24,11 @@ import (
 type DirPickerFunc func(title string, defaultPath string) (string, error)
 
 type Options struct {
-	Mode       string // "desktop" or "server"
-	PickDir    DirPickerFunc
-	Store      *config.Store
-	Engine     *organizer.Engine
+	Mode    string // "desktop" or "server"
+	Version string
+	PickDir DirPickerFunc
+	Store   *config.Store
+	Engine  *organizer.Engine
 }
 
 type Server struct {
@@ -86,8 +87,13 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	ver := s.opts.Version
+	if ver == "" {
+		ver = "v0.2.2"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode":         s.opts.Mode,
+		"version":      ver,
 		"os":           runtime.GOOS,
 		"arch":         runtime.GOARCH,
 		"nativeDialog": s.opts.PickDir != nil,

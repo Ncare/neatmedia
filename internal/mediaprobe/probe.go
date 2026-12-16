@@ -81,7 +81,28 @@ func probeMKV(path string) parser.MediaInfo {
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return parser.MediaInfo{}
 	}
-	return parseMKVBytes(buf[:n])
+	info := parseMKVBytes(buf[:n])
+	if info.VideoCodec != "" || info.AudioCodec != "" || info.Resolution != "" {
+		return info
+	}
+
+	// Fallback: some muxers place the Tracks element near the end of the MKV file.
+	fi, err := f.Stat()
+	if err == nil && fi.Size() > int64(n) {
+		tailSize := int64(512 * 1024)
+		start := fi.Size() - tailSize
+		if start < 0 {
+			start = 0
+		}
+		if _, err := f.Seek(start, io.SeekStart); err == nil {
+			tail := make([]byte, fi.Size()-start)
+			tn, _ := io.ReadFull(f, tail)
+			if tn > 0 {
+				return parseMKVBytes(tail[:tn])
+			}
+		}
+	}
+	return info
 }
 
 func parseMKVBytes(data []byte) parser.MediaInfo {

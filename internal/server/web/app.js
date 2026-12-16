@@ -457,6 +457,12 @@ function renderDetail() {
           const thumbHtml = thumbSrc
             ? `<img src="${thumbSrc}" alt="" loading="lazy" />`
             : '';
+          const epSpecs = ep.mediaInfo
+            ? [ep.mediaInfo.resolution, ep.mediaInfo.videoCodec, ep.mediaInfo.audioCodec, ep.mediaInfo.hdr].filter(Boolean)
+            : [];
+          const epSpecsHtml = epSpecs.length > 0
+            ? `<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px">${epSpecs.map(t => `<span class="tag mono" style="font-size:10px; padding:1px 6px; color:var(--accent-text)">${escapeHtml(t)}</span>`).join('')}</div>`
+            : '';
           return `
             <div class="ep-card">
               <div class="ep-thumb">
@@ -469,7 +475,8 @@ function renderDetail() {
                   <span class="mono" style="font-size:11px; color:var(--text-muted)">${escapeHtml(ep.meta?.airDate || '')}</span>
                 </div>
                 <div class="mono" style="font-size:11px; color:var(--text-muted); margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapeHtml(ep.fileName)}</div>
-                <div class="mono" style="font-size:11px; color:var(--accent-text); margin-top:2px; word-break:break-all">→ ${escapeHtml(ep.movePreview || ep.renamePreview)}</div>
+                ${epSpecsHtml}
+                <div class="mono" style="font-size:11px; color:var(--accent-text); margin-top:3px; word-break:break-all">→ ${escapeHtml(ep.movePreview || ep.renamePreview)}</div>
               </div>
             </div>
           `;
@@ -1481,8 +1488,9 @@ async function init() {
     state.tvShows = tv.items || [];
     state.history = hist.items || [];
 
+    const verStr = info.version ? ` · ${info.version}` : '';
     document.getElementById('platform-badge').textContent =
-      info.mode === 'desktop' ? `原生客户端 · ${info.os}` : `NAS Web · Docker`;
+      (info.mode === 'desktop' ? `原生客户端 · ${info.os}` : `NAS Web`) + verStr;
     setTheme(cfg.theme || 'cinema', false);
     updateSidebar();
     switchTab('movies');
