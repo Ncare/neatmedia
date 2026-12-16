@@ -16,6 +16,7 @@ import (
 
 	"neatmedia/internal/config"
 	"neatmedia/internal/douban"
+	"neatmedia/internal/mediaprobe"
 	"neatmedia/internal/nfo"
 	"neatmedia/internal/parser"
 	"neatmedia/internal/template"
@@ -287,7 +288,7 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 				Size:        fi.Size(),
 				ParsedTitle: parsed.Title,
 				ParsedYear:  parsed.Year,
-				MediaInfo:   parser.ParseMediaInfo(entry.Name()),
+				MediaInfo:   mediaprobe.Merge(parser.ParseMediaInfo(entry.Name()), mediaprobe.ProbeFile(full)),
 				Status:      StatusPending,
 			}
 			continue
@@ -330,7 +331,7 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 			Size:        bestSize,
 			ParsedTitle: parsed.Title,
 			ParsedYear:  parsed.Year,
-			MediaInfo:   parser.ParseMediaInfo(filepath.Base(bestPath), entry.Name()),
+			MediaInfo:   mediaprobe.Merge(parser.ParseMediaInfo(filepath.Base(bestPath), entry.Name()), mediaprobe.ProbeFile(bestPath)),
 			Status:      StatusPending,
 		}
 	}
@@ -424,7 +425,7 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 					Size:     fi.Size(),
 					Season:    epParsed.Season,
 					Episode:   epParsed.Episode,
-					MediaInfo: parser.ParseMediaInfo(d.Name(), entry.Name()),
+					MediaInfo: mediaprobe.Merge(parser.ParseMediaInfo(d.Name(), entry.Name()), mediaprobe.ProbeFile(p)),
 				})
 				return nil
 			})
@@ -487,7 +488,7 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 				Size:     fi.Size(),
 				Season:    epParsed.Season,
 				Episode:   epParsed.Episode,
-				MediaInfo: parser.ParseMediaInfo(entry.Name()),
+				MediaInfo: mediaprobe.Merge(parser.ParseMediaInfo(entry.Name()), mediaprobe.ProbeFile(full)),
 			})
 		}
 	}
