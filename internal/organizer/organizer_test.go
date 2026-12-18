@@ -3,6 +3,7 @@ package organizer
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"neatmedia/internal/config"
@@ -153,5 +154,82 @@ func TestScanPrioritizesLocalNFO(t *testing.T) {
 	items2, _ := eng.ScanMovies(srcDir)
 	if items2[0].Meta.Title != "修改后的片名" || items2[0].Meta.Overview != "手动编辑后的简介" {
 		t.Fatalf("edited NFO was not persisted cleanly: %+v", items2[0].Meta)
+	}
+}
+
+func TestUpdateMetaMediaInfo(t *testing.T) {
+	root := t.TempDir()
+	movieDir := filepath.Join(root, "movies")
+	tvDir := filepath.Join(root, "tv", "DemoShow")
+	_ = os.MkdirAll(movieDir, 0o755)
+	_ = os.MkdirAll(tvDir, 0o755)
+	_ = os.WriteFile(filepath.Join(movieDir, "sample.avi"), []byte("dummy"), 0o644)
+	_ = os.WriteFile(filepath.Join(tvDir, "01.avi"), []byte("dummy"), 0o644)
+	_ = os.WriteFile(filepath.Join(tvDir, "02.avi"), []byte("dummy"), 0o644)
+
+	store, _ := config.NewStore(filepath.Join(root, "config.json"))
+	cfg := config.Default()
+	cfg.MovieTemplate = "{title} ({year})/{title} ({year}).{resolution}.{video_codec}.{audio_codec}.{ext}"
+	cfg.TVTemplate = "{title} ({year})/Season {season:02d}/{title} - S{season:02d}E{episode:02d}.{resolution}.{video_codec}.{audio_codec}.{ext}"
+	_ = store.Save(cfg)
+
+	eng := NewEngine(store)
+	movies, err := eng.ScanMovies(movieDir)
+	if err != nil || len(movies) != 1 {
+		t.Fatalf("ScanMovies failed: len=%d err=%v", len(movies), err)
+	}
+	res := "1080p"
+	vcodec := "HEVC"
+	acodec := "AAC"
+	mUpd, err := eng.UpdateMovieMeta(movies[0].ID, MovieMetaUpdate{
+		Title:      "测试电影",
+		Year:       2024,
+		Resolution: &res,
+		VideoCodec: &vcodec,
+		AudioCodec: &acodec,
+	})
+	if err != nil {
+		t.Fatalf("UpdateMovieMeta failed: %v", err)
+	}
+	if !strings.Contains(mUpd.RenamePreview, "1080p.HEVC.AAC.avi") {
+		t.Fatalf("expected movie rename preview to include edited media info, got %q", mUpd.RenamePreview)
+	}
+
+	shows, err := eng.ScanTV(filepath.Join(root, "tv"))
+	if err != nil || len(shows) != 1 || len(shows[0].Episodes) != 2 {
+		t.Fatalf("ScanTV failed: len=%d err=%v", len(shows), err)
+	}
+	res2 := "2160p"
+	vcodec2 := "H264"
+	acodec2 := "EAC3"
+	tvUpd, err := eng.UpdateTVMeta(shows[0].ID, TVMetaUpdate{
+		Title:      "测试剧集",
+		Year:       2025,
+		Resolution: &res2,
+		VideoCodec: &vcodec2,
+		AudioCodec: &acodec2,
+	})
+	if err != nil {
+		t.Fatalf("UpdateTVMeta failed: %v", err)
+	}
+	for _, ep := range tvUpd.Episodes {
+		if ep.MediaInfo.Resolution != "2160p" || ep.MediaInfo.VideoCodec != "H264" || ep.MediaInfo.AudioCodec != "EAC3" {
+			t.Fatalf("episode mediaInfo not updated: %+v", ep.MediaInfo)
+		}
+		if !strings.Contains(ep.RenamePreview, "2160p.H264.EAC3.avi") {
+			t.Fatalf("expected episode rename preview to include edited media info, got %q", ep.RenamePreview)
+		}
+	}
+
+	// Omitting media spec fields (nil) should preserve existing episode values.
+	tvUpd2, err := eng.UpdateTVMeta(shows[0].ID, TVMetaUpdate{
+		Title: "测试剧集改名",
+		Year:  2025,
+	})
+	if err != nil {
+		t.Fatalf("UpdateTVMeta preserve failed: %v", err)
+	}
+	if tvUpd2.Episodes[0].MediaInfo.VideoCodec != "H264" {
+		t.Fatalf("expected nil VideoCodec to preserve existing value, got %q", tvUpd2.Episodes[0].MediaInfo.VideoCodec)
 	}
 }

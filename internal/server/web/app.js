@@ -863,6 +863,69 @@ function openEditModal(itemId) {
 
   document.getElementById('edit-modal-title').textContent = isTV ? '编辑剧集元数据' : '编辑电影元数据';
 
+  const eps = isTV ? (item.episodes || []) : [];
+  const initRes = isTV
+    ? (item.mediaInfo?.resolution || eps.find(e => e.mediaInfo?.resolution)?.mediaInfo?.resolution || '')
+    : (item.mediaInfo?.resolution || '');
+  const initVCodec = isTV
+    ? (item.mediaInfo?.videoCodec || eps.find(e => e.mediaInfo?.videoCodec)?.mediaInfo?.videoCodec || '')
+    : (item.mediaInfo?.videoCodec || '');
+  const initACodec = isTV
+    ? (item.mediaInfo?.audioCodec || eps.find(e => e.mediaInfo?.audioCodec)?.mediaInfo?.audioCodec || '')
+    : (item.mediaInfo?.audioCodec || '');
+  const resMissing = isTV && eps.some(e => !e.mediaInfo?.resolution);
+  const vcodecMissing = isTV && eps.some(e => !e.mediaInfo?.videoCodec);
+  const acodecMissing = isTV && eps.some(e => !e.mediaInfo?.audioCodec);
+
+  const mediaSpecHtml = `
+    <div style="margin-top:4px; padding-top:10px; border-top:1px solid var(--border-subtle)">
+      <div style="font-size:12px; font-weight:600; margin-bottom:8px">
+        媒体规格 <span style="font-weight:400; color:var(--text-muted)">（${isTV ? '用于重命名模板，保存后同步至全部分集' : '用于重命名模板 {resolution} / {video_codec} / {audio_codec}'}）</span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px">
+        <div class="field">
+          <label>分辨率 {resolution}</label>
+          <input id="ed-resolution" class="input mono" type="text" list="dl-resolution" placeholder="如 2160p / 1080p" value="${escapeHtml(initRes)}" data-orig="${escapeHtml(initRes)}" data-missing="${resMissing ? '1' : ''}" />
+          <datalist id="dl-resolution">
+            <option value="2160p"></option>
+            <option value="1080p"></option>
+            <option value="720p"></option>
+            <option value="480p"></option>
+          </datalist>
+        </div>
+        <div class="field">
+          <label>视频编码 {video_codec}</label>
+          <input id="ed-vcodec" class="input mono" type="text" list="dl-vcodec" placeholder="如 HEVC / H264" value="${escapeHtml(initVCodec)}" data-orig="${escapeHtml(initVCodec)}" data-missing="${vcodecMissing ? '1' : ''}" />
+          <datalist id="dl-vcodec">
+            <option value="HEVC"></option>
+            <option value="H264"></option>
+            <option value="AV1"></option>
+            <option value="VP9"></option>
+            <option value="MPEG2"></option>
+            <option value="MPEG4"></option>
+          </datalist>
+        </div>
+        <div class="field">
+          <label>音频编码 {audio_codec}</label>
+          <input id="ed-acodec" class="input mono" type="text" list="dl-acodec" placeholder="如 AAC / AC3 / DTS" value="${escapeHtml(initACodec)}" data-orig="${escapeHtml(initACodec)}" data-missing="${acodecMissing ? '1' : ''}" />
+          <datalist id="dl-acodec">
+            <option value="AAC"></option>
+            <option value="AC3"></option>
+            <option value="EAC3"></option>
+            <option value="DTS"></option>
+            <option value="DTS-HD MA"></option>
+            <option value="TrueHD"></option>
+            <option value="TrueHD Atmos"></option>
+            <option value="FLAC"></option>
+            <option value="Opus"></option>
+            <option value="PCM"></option>
+            <option value="MP3"></option>
+          </datalist>
+        </div>
+      </div>
+    </div>
+  `;
+
   const episodesHtml = isTV ? `
     <div style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border-subtle)">
       <div style="font-size:12px; font-weight:600; margin-bottom:8px">分集标题编辑（保存后同步更新单集 NFO 与重命名预览）</div>
@@ -943,6 +1006,8 @@ function openEditModal(itemId) {
       <textarea id="ed-overview" class="input" rows="4" style="resize:vertical">${escapeHtml(m.overview || '')}</textarea>
     </div>
 
+    ${mediaSpecHtml}
+
     ${episodesHtml}
   `;
 
@@ -970,7 +1035,23 @@ async function saveEditMeta() {
     countries: splitTags(document.getElementById('ed-countries').value),
   };
 
+  const resEl = document.getElementById('ed-resolution');
+  const vcodecEl = document.getElementById('ed-vcodec');
+  const acodecEl = document.getElementById('ed-acodec');
+  const resVal = resEl.value.trim();
+  const vcodecVal = vcodecEl.value.trim();
+  const acodecVal = acodecEl.value.trim();
+
   if (isTV) {
+    if (resVal !== (resEl.dataset.orig || '') || (resEl.dataset.missing === '1' && resVal !== '')) {
+      meta.resolution = resVal;
+    }
+    if (vcodecVal !== (vcodecEl.dataset.orig || '') || (vcodecEl.dataset.missing === '1' && vcodecVal !== '')) {
+      meta.videoCodec = vcodecVal;
+    }
+    if (acodecVal !== (acodecEl.dataset.orig || '') || (acodecEl.dataset.missing === '1' && acodecVal !== '')) {
+      meta.audioCodec = acodecVal;
+    }
     meta.firstAirDate = document.getElementById('ed-date').value.trim();
     meta.status = document.getElementById('ed-extra').value.trim();
     meta.networks = splitTags(document.getElementById('ed-net-cert').value);
@@ -983,6 +1064,9 @@ async function saveEditMeta() {
       };
     });
   } else {
+    meta.resolution = resVal;
+    meta.videoCodec = vcodecVal;
+    meta.audioCodec = acodecVal;
     meta.releaseDate = document.getElementById('ed-date').value.trim();
     meta.runtime = parseInt(document.getElementById('ed-extra').value, 10) || 0;
     meta.certification = document.getElementById('ed-net-cert').value.trim();

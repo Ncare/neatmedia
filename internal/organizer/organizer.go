@@ -1307,6 +1307,9 @@ type MovieMetaUpdate struct {
 	Countries     []string     `json:"countries"`
 	Studios       []string     `json:"studios"`
 	Cast          []tmdb.Actor `json:"cast"`
+	Resolution    *string      `json:"resolution,omitempty"`
+	VideoCodec    *string      `json:"videoCodec,omitempty"`
+	AudioCodec    *string      `json:"audioCodec,omitempty"`
 }
 
 type EpisodeMetaPatch struct {
@@ -1332,6 +1335,9 @@ type TVMetaUpdate struct {
 	Countries     []string           `json:"countries"`
 	Cast          []tmdb.Actor       `json:"cast"`
 	Episodes      []EpisodeMetaPatch `json:"episodes"`
+	Resolution    *string            `json:"resolution,omitempty"`
+	VideoCodec    *string            `json:"videoCodec,omitempty"`
+	AudioCodec    *string            `json:"audioCodec,omitempty"`
 }
 
 func (e *Engine) UpdateMovieMeta(id string, upd MovieMetaUpdate) (*MovieItem, error) {
@@ -1362,6 +1368,15 @@ func (e *Engine) UpdateMovieMeta(id string, upd MovieMetaUpdate) (*MovieItem, er
 	item.Meta.Studios = cleanStringList(upd.Studios)
 	if upd.Cast != nil {
 		item.Meta.Cast = upd.Cast
+	}
+	if upd.Resolution != nil {
+		item.MediaInfo.Resolution = strings.TrimSpace(*upd.Resolution)
+	}
+	if upd.VideoCodec != nil {
+		item.MediaInfo.VideoCodec = strings.TrimSpace(*upd.VideoCodec)
+	}
+	if upd.AudioCodec != nil {
+		item.MediaInfo.AudioCodec = strings.TrimSpace(*upd.AudioCodec)
 	}
 
 	if cfg.GenerateNFO || item.Companions.NFO != "" {
@@ -1411,6 +1426,27 @@ func (e *Engine) UpdateTVMeta(id string, upd TVMetaUpdate) (*TVShowItem, error) 
 	item.Meta.Countries = cleanStringList(upd.Countries)
 	if upd.Cast != nil {
 		item.Meta.Cast = upd.Cast
+	}
+	if upd.Resolution != nil {
+		val := strings.TrimSpace(*upd.Resolution)
+		item.MediaInfo.Resolution = val
+		for _, ep := range item.Episodes {
+			ep.MediaInfo.Resolution = val
+		}
+	}
+	if upd.VideoCodec != nil {
+		val := strings.TrimSpace(*upd.VideoCodec)
+		item.MediaInfo.VideoCodec = val
+		for _, ep := range item.Episodes {
+			ep.MediaInfo.VideoCodec = val
+		}
+	}
+	if upd.AudioCodec != nil {
+		val := strings.TrimSpace(*upd.AudioCodec)
+		item.MediaInfo.AudioCodec = val
+		for _, ep := range item.Episodes {
+			ep.MediaInfo.AudioCodec = val
+		}
 	}
 
 	if cfg.GenerateNFO || item.Companions.NFO != "" {
