@@ -656,25 +656,49 @@ async function runStep(step) {
   };
 
   state.busy = true;
-  showProgress(true, `${labelMap[step]} (0/${ids.length})`, 5);
+  showProgress(true, `${labelMap[step]} (0/${ids.length})`, 2);
   let lastErr = '';
+  let currentIdx = 0;
+  let movePollTimer = null;
+
+  if (step === 'move') {
+    movePollTimer = setInterval(async () => {
+      try {
+        const p = await api('/api/move/progress');
+        if (!p || !p.running) return;
+        const itemRatio = p.totalBytes > 0 ? Math.min(0.99, p.doneBytes / p.totalBytes) : 0.05;
+        const pct = Math.min(99, Math.max(2, Math.round(((currentIdx + itemRatio) / ids.length) * 100)));
+        const fileStep = p.filesTotal > 1 ? ` · 第 ${Math.min(p.filesDone + 1, p.filesTotal)}/${p.filesTotal} 集` : '';
+        const sizeInfo = p.totalBytes > 0
+          ? ` · ${formatBytes(p.doneBytes)} / ${formatBytes(p.totalBytes)}`
+          : '';
+        const speedInfo = p.speedBps > 0 ? ` (${formatBytes(p.speedBps)}/s)` : '';
+        const curName = p.current ? ` ${p.current}` : '';
+        showProgress(true, `正在移动${curName}${fileStep}${sizeInfo}${speedInfo}`, pct);
+      } catch {}
+    }, 350);
+  }
 
   try {
     for (let i = 0; i < ids.length; i++) {
-      const pct = Math.round(((i + 1) / ids.length) * 100);
-      showProgress(true, `${labelMap[step]} (${i + 1}/${ids.length})`, pct);
+      currentIdx = i;
+      const startPct = Math.max(2, Math.round((i / ids.length) * 100));
+      showProgress(true, `${labelMap[step]} (${i + 1}/${ids.length})`, startPct);
       const data = await api(endpointMap[step], {
         method: 'POST',
         body: JSON.stringify({ ids: [ids[i]] }),
       });
       applyListUpdate(isTV, data.items);
       if (data.error) lastErr = data.error;
+      const donePct = Math.round(((i + 1) / ids.length) * 100);
+      showProgress(true, `${labelMap[step]} (${i + 1}/${ids.length})`, donePct);
     }
     if (lastErr) showToast(`执行完成（部分提示）：${lastErr}`);
     else showToast(`${labelMap[step]} 全部完成！`);
   } catch (err) {
     showToast(err.message);
   } finally {
+    if (movePollTimer) clearInterval(movePollTimer);
     state.busy = false;
     showProgress(false);
     loadHistory(true);

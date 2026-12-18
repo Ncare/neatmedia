@@ -80,6 +80,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("/api/history", s.handleHistory)
 	s.mux.HandleFunc("/api/scan/progress", s.handleScanProgress)
+	s.mux.HandleFunc("/api/move/progress", s.handleMoveProgress)
 
 	sub, _ := fs.Sub(web.FS, ".")
 	fileServer := http.FileServer(http.FS(sub))
@@ -740,6 +741,10 @@ func (s *Server) handleTVMeta(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleScanProgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.opts.Engine.GetScanProgress())
+}
+
+func (s *Server) handleMoveProgress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.opts.Engine.GetMoveProgress())
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {

@@ -117,13 +117,28 @@ type ScanProgress struct {
 	Current   string `json:"current"`
 }
 
+type MoveProgress struct {
+	Running    bool   `json:"running"`
+	MediaType  string `json:"mediaType"`
+	Title      string `json:"title"`
+	Current    string `json:"current"`
+	FilesTotal int    `json:"filesTotal"`
+	FilesDone  int    `json:"filesDone"`
+	TotalBytes int64  `json:"totalBytes"`
+	DoneBytes  int64  `json:"doneBytes"`
+	SpeedBps   int64  `json:"speedBps"`
+	startedAt  time.Time
+}
+
 type Engine struct {
-	mu       sync.RWMutex
-	store    *config.Store
-	movies   map[string]*MovieItem
-	tvShows  map[string]*TVShowItem
-	history  []HistoryEntry
-	scanProg ScanProgress
+	mu         sync.RWMutex
+	store      *config.Store
+	movies     map[string]*MovieItem
+	tvShows    map[string]*TVShowItem
+	history    []HistoryEntry
+	scanProg   ScanProgress
+	moveProgMu sync.RWMutex
+	moveProg   MoveProgress
 }
 
 func NewEngine(store *config.Store) *Engine {
@@ -218,6 +233,57 @@ func (e *Engine) setScanProgress(p ScanProgress) {
 	e.mu.Lock()
 	e.scanProg = p
 	e.mu.Unlock()
+}
+
+func (e *Engine) GetMoveProgress() MoveProgress {
+	e.moveProgMu.RLock()
+	defer e.moveProgMu.RUnlock()
+	return e.moveProg
+}
+
+func (e *Engine) startMoveProgress(mediaType, title, current string, filesTotal int, totalBytes int64) {
+	e.moveProgMu.Lock()
+	e.moveProg = MoveProgress{
+		Running:    true,
+		MediaType:  mediaType,
+		Title:      title,
+		Current:    current,
+		FilesTotal: filesTotal,
+		TotalBytes: totalBytes,
+		startedAt:  time.Now(),
+	}
+	e.moveProgMu.Unlock()
+}
+
+func (e *Engine) updateMoveCurrent(current string, filesDone int) {
+	e.moveProgMu.Lock()
+	e.moveProg.Current = current
+	e.moveProg.FilesDone = filesDone
+	e.moveProgMu.Unlock()
+}
+
+func (e *Engine) addMoveBytes(delta int64) {
+	if delta <= 0 {
+		return
+	}
+	e.moveProgMu.Lock()
+	e.moveProg.DoneBytes += delta
+	if e.moveProg.TotalBytes > 0 && e.moveProg.DoneBytes > e.moveProg.TotalBytes {
+		e.moveProg.DoneBytes = e.moveProg.TotalBytes
+	}
+	elapsed := time.Since(e.moveProg.startedAt).Seconds()
+	if elapsed > 0.05 {
+		e.moveProg.SpeedBps = int64(float64(e.moveProg.DoneBytes) / elapsed)
+	}
+	e.moveProgMu.Unlock()
+}
+
+func (e *Engine) finishMoveProgress() {
+	e.moveProgMu.Lock()
+	e.moveProg.Running = false
+	e.moveProg.DoneBytes = e.moveProg.TotalBytes
+	e.moveProg.FilesDone = e.moveProg.FilesTotal
+	e.moveProgMu.Unlock()
 }
 
 func (e *Engine) ClearMovies() {
@@ -1146,7 +1212,16 @@ func (e *Engine) MoveMovie(id string) (*MovieItem, error) {
 		return item, nil
 	}
 
-	if err := moveFileSafe(item.FilePath, targetVideoPath, overwrite); err != nil {
+	movieBytes := item.Size
+	if movieBytes <= 0 {
+		if fi, err := os.Stat(item.FilePath); err == nil {
+			movieBytes = fi.Size()
+		}
+	}
+	e.startMoveProgress("movie", item.Meta.Title, filepath.Base(item.FilePath), 1, movieBytes)
+	defer e.finishMoveProgress()
+
+	if err := moveFileSafeWithProgress(item.FilePath, targetVideoPath, overwrite, e.addMoveBytes); err != nil {
 		return nil, fmt.Errorf("移动视频失败: %w", err)
 	}
 	if item.Companions.NFO != "" && fileExists(item.Companions.NFO) {
@@ -1204,6 +1279,24 @@ func (e *Engine) MoveTV(id string) (*TVShowItem, error) {
 	movedCount := 0
 	skippedCount := 0
 
+	var totalTVBytes int64
+	totalTVFiles := 0
+	for _, ep := range item.Episodes {
+		rel := renderTVRelPath(cfg.TVTemplate, item.Meta, ep)
+		targetPath := filepath.Join(cfg.TVTargetDir, rel)
+		if fileExists(targetPath) && !overwrite {
+			continue
+		}
+		totalTVFiles++
+		if ep.Size > 0 {
+			totalTVBytes += ep.Size
+		} else if fi, err := os.Stat(ep.FilePath); err == nil {
+			totalTVBytes += fi.Size()
+		}
+	}
+	e.startMoveProgress("tv", item.Meta.Title, "", totalTVFiles, totalTVBytes)
+	defer e.finishMoveProgress()
+
 	for _, ep := range item.Episodes {
 		rel := renderTVRelPath(cfg.TVTemplate, item.Meta, ep)
 		targetPath := filepath.Join(cfg.TVTargetDir, rel)
@@ -1222,8 +1315,9 @@ func (e *Engine) MoveTV(id string) (*TVShowItem, error) {
 			continue
 		}
 
+		e.updateMoveCurrent(filepath.Base(ep.FilePath), movedCount)
 		oldEpDir := filepath.Dir(ep.FilePath)
-		if err := moveFileSafe(ep.FilePath, targetPath, overwrite); err != nil {
+		if err := moveFileSafeWithProgress(ep.FilePath, targetPath, overwrite, e.addMoveBytes); err != nil {
 			return nil, fmt.Errorf("移动剧集文件失败: %w", err)
 		}
 		targetBase := strings.TrimSuffix(targetPath, filepath.Ext(targetPath))
@@ -1757,6 +1851,10 @@ func loadLocalTVMetadata(item *TVShowItem) {
 
 // moveFileSafe moves src to dst, falling back to copy+remove across drives/mount points.
 func moveFileSafe(src, dst string, overwrite bool) error {
+	return moveFileSafeWithProgress(src, dst, overwrite, nil)
+}
+
+func moveFileSafeWithProgress(src, dst string, overwrite bool, onDelta func(delta int64)) error {
 	if filepath.Clean(src) == filepath.Clean(dst) {
 		return nil
 	}
@@ -1770,6 +1868,11 @@ func moveFileSafe(src, dst string, overwrite bool) error {
 		_ = os.Remove(dst)
 	}
 	if err := os.Rename(src, dst); err == nil {
+		if onDelta != nil {
+			if fi, statErr := os.Stat(dst); statErr == nil {
+				onDelta(fi.Size())
+			}
+		}
 		return nil
 	}
 
@@ -1788,7 +1891,35 @@ func moveFileSafe(src, dst string, overwrite bool) error {
 		in.Close()
 		return err
 	}
-	written, copyErr := io.Copy(out, in)
+	buf := make([]byte, 4*1024*1024)
+	var written int64
+	var copyErr error
+	for {
+		nr, rerr := in.Read(buf)
+		if nr > 0 {
+			nw, werr := out.Write(buf[:nr])
+			if nw > 0 {
+				written += int64(nw)
+				if onDelta != nil {
+					onDelta(int64(nw))
+				}
+			}
+			if werr != nil {
+				copyErr = werr
+				break
+			}
+			if nw != nr {
+				copyErr = io.ErrShortWrite
+				break
+			}
+		}
+		if rerr != nil {
+			if rerr != io.EOF {
+				copyErr = rerr
+			}
+			break
+		}
+	}
 	var syncErr error
 	if copyErr == nil {
 		syncErr = out.Sync()
