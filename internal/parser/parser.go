@@ -59,9 +59,9 @@ var (
 	reAudioChannels   = regexp.MustCompile(`(?i)\b[257]\.[01]\b`)
 	reBitDepth        = regexp.MustCompile(`(?i)\b(?:8|10|12)[\s._\-]?bit\b`)
 	rePureNumber      = regexp.MustCompile(`^\s*(\d{1,3})\s*$`)
-	reBracketEpisode  = regexp.MustCompile(`(?:\[|【)\s*(\d{1,3})(?:v\d+)?\s*(?:\]|】)`)
+	reBracketEpisode  = regexp.MustCompile(`(?:\[|【|\(|（)\s*(\d{1,3})(?:v\d+)?\s*(?:\]|】|\)|）)`)
 	reBareNumber      = regexp.MustCompile(`(?:^|[\s._\-])(\d{1,3})(?:v\d+)?(?:$|[\s._\-])`)
-	reTrailingBareEp  = regexp.MustCompile(`[\s._\-]+\d{1,3}\s*$`)
+	reTrailingBareEp  = regexp.MustCompile(`(?:[\s._\-]+\d{1,3}|[\s._\-]*(?:\[|【|\(|（)\s*\d{1,3}(?:v\d+)?\s*(?:\]|】|\)|）))\s*$`)
 	reBracketTags     = regexp.MustCompile(`\[[^\]]*\]|【[^】]*】|\([^\)]*(?:1080p|2160p|720p|4K|WEB|BluRay|HEVC|x264|x265|HDR)[^\)]*\)`)
 	reReleaseCutoff   = regexp.MustCompile(`(?i)(?:^|[\s._\-])(2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|bdrip|remux|web-dl|webdl|webrip|hdtv|x264|x265|h264|h265|hevc|avc|10bit|hdr10|hdr|dv|dolby|atmos|dts|aac|flac|truehd|ddp|nf|amzn|atvp|dsnp|proper|repack|extended|uncut|directors?[\s._\-]?cut|internal)(?:$|[\s._\-])`)
 	reMultiSpace      = regexp.MustCompile(`\s+`)
@@ -206,10 +206,12 @@ func parseBareEpisodeNumber(base string) int {
 		}
 	}
 
-	// 2. Explicit bracketed episode number like "[01]" or "【12】"
-	if m := reBracketEpisode.FindStringSubmatch(base); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && !isTechNumber(n) {
-			return n
+	// 2. Explicit bracketed/parenthesized episode number like "[01]", "【12】", "(3)", or "（30）"
+	if matches := reBracketEpisode.FindAllStringSubmatch(base, -1); len(matches) > 0 {
+		for i := len(matches) - 1; i >= 0; i-- {
+			if n, err := strconv.Atoi(matches[i][1]); err == nil && n > 0 && !isTechNumber(n) {
+				return n
+			}
 		}
 	}
 
@@ -244,7 +246,7 @@ func isTechNumber(n int) bool {
 func cleanTitle(s string) string {
 	r := strings.NewReplacer(".", " ", "_", " ", "-", " ")
 	s = r.Replace(s)
-	s = strings.Trim(s, " ()[]【】-")
+	s = strings.Trim(s, " ()（）[]【】-")
 	s = reMultiSpace.ReplaceAllString(s, " ")
 	return strings.TrimSpace(s)
 }
