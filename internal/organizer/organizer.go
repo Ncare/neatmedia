@@ -354,7 +354,7 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 				Size:        fi.Size(),
 				ParsedTitle: parsed.Title,
 				ParsedYear:  parsed.Year,
-				MediaInfo:   mediaprobe.Merge(parser.ParseMediaInfo(entry.Name()), mediaprobe.ProbeFile(full)),
+				MediaInfo:   mediaprobe.Resolve(full, parser.ParseMediaInfo(entry.Name())),
 				Status:      StatusPending,
 			}
 			continue
@@ -397,7 +397,7 @@ func (e *Engine) ScanMovies(sourceDir string) ([]*MovieItem, error) {
 			Size:        bestSize,
 			ParsedTitle: parsed.Title,
 			ParsedYear:  parsed.Year,
-			MediaInfo:   mediaprobe.Merge(parser.ParseMediaInfo(filepath.Base(bestPath), entry.Name()), mediaprobe.ProbeFile(bestPath)),
+			MediaInfo:   mediaprobe.Resolve(bestPath, parser.ParseMediaInfo(filepath.Base(bestPath), entry.Name())),
 			Status:      StatusPending,
 		}
 	}
@@ -491,7 +491,7 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 					Size:     fi.Size(),
 					Season:    epParsed.Season,
 					Episode:   epParsed.Episode,
-					MediaInfo: mediaprobe.Merge(parser.ParseMediaInfo(d.Name(), entry.Name()), mediaprobe.ProbeFile(p)),
+					MediaInfo: mediaprobe.Resolve(p, parser.ParseMediaInfo(d.Name(), entry.Name())),
 				})
 				return nil
 			})
@@ -554,7 +554,7 @@ func (e *Engine) ScanTV(sourceDir string) ([]*TVShowItem, error) {
 				Size:     fi.Size(),
 				Season:    epParsed.Season,
 				Episode:   epParsed.Episode,
-				MediaInfo: mediaprobe.Merge(parser.ParseMediaInfo(entry.Name()), mediaprobe.ProbeFile(full)),
+				MediaInfo: mediaprobe.Resolve(full, parser.ParseMediaInfo(entry.Name())),
 			})
 		}
 	}

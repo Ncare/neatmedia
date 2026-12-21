@@ -101,4 +101,11 @@ func TestProbeMP4Header(t *testing.T) {
 	if merged.AudioCodec != "TrueHD Atmos" || merged.Source != "BluRay" || merged.Resolution != "2160p" {
 		t.Fatalf("Merge mismatch: %+v", merged)
 	}
+
+	// When filename already has resolution + videoCodec + audioCodec, Resolve skips probing the file.
+	complete := parser.MediaInfo{Resolution: "720p", VideoCodec: "H264", AudioCodec: "AC3"}
+	resolved := Resolve(tmp, complete)
+	if resolved != complete {
+		t.Fatalf("expected Resolve to skip probing when complete, got %+v", resolved)
+	}
 }

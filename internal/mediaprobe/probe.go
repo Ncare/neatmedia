@@ -25,6 +25,16 @@ func ProbeFile(path string) parser.MediaInfo {
 	}
 }
 
+// Resolve returns filename-parsed media info directly when resolution, video codec,
+// and audio codec are already present, avoiding disk header reads; otherwise it probes
+// the container header and merges missing fields.
+func Resolve(path string, fromName parser.MediaInfo) parser.MediaInfo {
+	if fromName.Resolution != "" && fromName.VideoCodec != "" && fromName.AudioCodec != "" {
+		return fromName
+	}
+	return Merge(fromName, ProbeFile(path))
+}
+
 // Merge combines probed container metadata with filename-parsed tags.
 // Probed container facts fill in missing fields and provide ground truth
 // for resolution/codecs, while preserving richer filename tags like Atmos/Source.
